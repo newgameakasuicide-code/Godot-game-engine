@@ -1,345 +1,391 @@
 class_name CarModels
 extends RefCounted
-## Shared high-craft side-profile vector renderer for 5 iconic supercar models:
-## lamborghini (VORTEX SV), koenigsegg (AETHER RS), porsche (KRONOS 911),
-## ferrari (SCUDERIA F8), and mclaren (VALKYR P1).
-## Used by both live RaceCar nodes and the Title Screen Car Showcase preview!
+## Authentic 8-bit / 16-bit procedural pixel-art sprite rasterizer for all 5
+## iconic supercar models: Lamborghini, Koenigsegg, Porsche, Ferrari, McLaren.
+## Generates crisp nearest-filtered ImageTextures with bold dark outlines,
+## cel-shaded bodywork, racing stripes, custom wings, spinning pixel wheels,
+## and multi-frame flickering pixel exhaust flames!
 
-static func _hdr(c: Color, m: float, a: float = 1.0) -> Color:
-	return Color(c.r * m, c.g * m, c.b * m, a)
+const SPRITE_W: int = 68
+const SPRITE_H: int = 28
+const WHEEL_SZ: int = 12
+const OUTLINE: Color = Color(0.08, 0.06, 0.11, 1.0)
+const GLASS_DARK: Color = Color(0.10, 0.16, 0.28, 1.0)
+const GLASS_MID: Color = Color(0.22, 0.44, 0.68, 1.0)
+const GLASS_HI: Color = Color(0.76, 0.92, 1.0, 1.0)
+const CARBON: Color = Color(0.18, 0.20, 0.25, 1.0)
+const CARBON_HI: Color = Color(0.32, 0.35, 0.42, 1.0)
+const TIRE: Color = Color(0.12, 0.11, 0.15, 1.0)
+const TIRE_HI: Color = Color(0.26, 0.25, 0.31, 1.0)
+
+static var _body_cache: Dictionary = {}
+static var _wheel_cache: Dictionary = {}
+static var _flame_frames: Array[ImageTexture] = []
 
 
-static func _fill_poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
-	var cols := PackedColorArray()
-	cols.resize(pts.size())
-	cols.fill(col)
-	ci.draw_polygon(pts, cols)
+static func _get_body_tex(model_id: String, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> ImageTexture:
+	var key: String = "%s_%d" % [model_id, 1 if braking else 0]
+	if _body_cache.has(key):
+		return _body_cache[key]
+
+	var img: Image = Image.create(SPRITE_W, SPRITE_H, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+
+	match model_id:
+		"koenigsegg":
+			_paint_koenigsegg(img, body_c, hi_c, sh_c, stripe_c, braking)
+		"porsche":
+			_paint_porsche(img, body_c, hi_c, sh_c, stripe_c, braking)
+		"ferrari":
+			_paint_ferrari(img, body_c, hi_c, sh_c, stripe_c, braking)
+		"mclaren":
+			_paint_mclaren(img, body_c, hi_c, sh_c, stripe_c, braking)
+		_:
+			_paint_lamborghini(img, body_c, hi_c, sh_c, stripe_c, braking)
+
+	# Carve dark wheel arch recesses at rear (x=15) & front (x=51) so wheels tuck crisply!
+	for wx in [15, 51]:
+		_fill_disc(img, wx, 23, 6, Color(0, 0, 0, 0))
+		_fill_disc(img, wx, 22, 6, OUTLINE)
+		_fill_disc(img, wx, 23, 5, Color(0, 0, 0, 0))
+
+	# Crisp 1px 8-bit dark outline pass around every opaque pixel!
+	_apply_outline(img)
+
+	var tex := ImageTexture.create_from_image(img)
+	_body_cache[key] = tex
+	return tex
 
 
-static func _stroke_loop(ci: CanvasItem, pts: PackedVector2Array, col: Color, width: float) -> void:
-	var loop: PackedVector2Array = pts.duplicate()
-	loop.append(pts[0])
-	ci.draw_polyline(loop, col, width, true)
+static func _get_wheel_tex(rim_style: String, rim_c: Color, caliper_c: Color) -> ImageTexture:
+	if _wheel_cache.has(rim_style):
+		return _wheel_cache[rim_style]
+	var img: Image = Image.create(WHEEL_SZ, WHEEL_SZ, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var cx: float = 5.5
+	var cy: float = 5.5
+	for y in range(WHEEL_SZ):
+		for x in range(WHEEL_SZ):
+			var d: float = Vector2(float(x) - cx, float(y) - cy).length()
+			if d <= 5.6 and d > 4.6:
+				img.set_pixel(x, y, OUTLINE)
+			elif d <= 4.6 and d > 3.2:
+				img.set_pixel(x, y, TIRE_HI if (x + y < 10) else TIRE)
+			elif d <= 3.2 and d > 1.2:
+				img.set_pixel(x, y, rim_c)
+			elif d <= 1.2:
+				img.set_pixel(x, y, caliper_c)
+	# Crisp pixel spoke cutouts so wheel spin reads unmistakably!
+	for sp in [[5, 3], [6, 3], [5, 8], [6, 8], [3, 5], [3, 6], [8, 5], [8, 6]]:
+		img.set_pixel(sp[0], sp[1], CARBON)
+	var tex := ImageTexture.create_from_image(img)
+	_wheel_cache[rim_style] = tex
+	return tex
+
+
+static func _ensure_flames() -> void:
+	if not _flame_frames.is_empty():
+		return
+	var shapes: Array = [
+		[18, 22, 16],
+		[22, 26, 18],
+		[15, 20, 24],
+	]
+	for frame in range(3):
+		var img: Image = Image.create(28, 12, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		var len_mid: int = int(shapes[frame][1])
+		var len_top: int = int(shapes[frame][0])
+		var len_bot: int = int(shapes[frame][2])
+		for y in range(12):
+			var dy: int = absi(y - 5)
+			var row_len: int = len_mid - dy * 3
+			if y < 4:
+				row_len = len_top - dy * 3
+			elif y > 7:
+				row_len = len_bot - dy * 3
+			for x in range(28):
+				var dist_from_right: int = 27 - x
+				if dist_from_right < row_len:
+					var frac: float = float(dist_from_right) / float(max(row_len, 1))
+					var c: Color = Color(1.0, 0.98, 0.72, 1.0) # white-hot core
+					if dy >= 4 or frac > 0.76:
+						c = Color(0.88, 0.16, 0.14, 1.0) # crimson outer tip
+					elif dy >= 2 or frac > 0.44:
+						c = Color(1.0, 0.48, 0.08, 1.0) # fiery orange
+					elif frac > 0.22:
+						c = Color(1.0, 0.84, 0.18, 1.0) # bright gold
+					img.set_pixel(x, y, c)
+		_flame_frames.append(ImageTexture.create_from_image(img))
 
 
 static func draw_supercar(
 	ci: CanvasItem,
-	model_id: String,
-	body_c: Color,
-	trim_c: Color,
-	accent_c: Color,
+	model: Dictionary,
 	wheel_spin: float,
 	susp_y: float,
 	braking: bool,
+	boost_active: bool,
 	gas_on: bool,
-	exhaust_len: float,
-	exhaust_col: Color,
-	headlight_alpha: float = 0.22,
-	hdr_mult: float = 1.0,
-	grounded: bool = true
+	scale_f: float = 1.0,
+	grounded: bool = true,
+	origin: Vector2 = Vector2.ZERO
 ) -> void:
-	# 1. Ground contact shadow + neon underglow skirt.
-	var under_a: float = 0.28 if grounded else 0.08
-	ci.draw_line(Vector2(-38.0, 14.0), Vector2(40.0, 14.0), _hdr(trim_c, 1.3 * hdr_mult, under_a), 10.0)
+	var model_id: String = str(model["id"])
+	var body_c: Color = model["body_color"]
+	var hi_c: Color = model["hi_color"]
+	var sh_c: Color = model["sh_color"]
+	var stripe_c: Color = model["stripe_color"]
+	var rim_c: Color = model["rim_color"]
+	var cal_c: Color = model["accent_color"]
+
+	# Grounded contact shadow pill.
 	if grounded:
-		ci.draw_rect(Rect2(-41.0, 12.0, 82.0, 6.0), Color(0.0, 0.0, 0.0, 0.56), true)
+		ci.draw_rect(Rect2(origin.x - 31.0 * scale_f, origin.y + 11.0 * scale_f, 62.0 * scale_f, 4.0 * scale_f), Color(0.05, 0.06, 0.10, 0.42), true)
 
-	# 2. Volumetric projector headlight beam sweeping forward right!
-	if headlight_alpha > 0.01:
-		var beam_len: float = 215.0 + clampf(exhaust_len * 2.0, 0.0, 95.0)
-		var b_near := Color(0.82, 0.96, 1.25 * hdr_mult, headlight_alpha)
-		var b_far := Color(0.82, 0.96, 1.25 * hdr_mult, 0.0)
-		ci.draw_polygon(
-			PackedVector2Array([Vector2(43.0, -2.5), Vector2(43.0 + beam_len, -48.0), Vector2(43.0 + beam_len, 38.0)]),
-			PackedColorArray([b_near, b_far, b_far])
-		)
+	# Big vibrant multi-frame 8-bit flame jet whenever boosted (from flip OR boost strip)!
+	if boost_active or gas_on:
+		_ensure_flames()
+		@warning_ignore("integer_division")
+		var f_idx: int = int(Time.get_ticks_msec() / 55) % 3
+		var f_tex: ImageTexture = _flame_frames[f_idx]
+		var fw: float = (30.0 if boost_active else 9.0) * scale_f
+		var fh: float = (14.0 if boost_active else 6.0) * scale_f
+		var fy: float = (1.5 if model_id == "mclaren" else 4.0) * scale_f
+		ci.draw_texture_rect(f_tex, Rect2(origin.x - 31.0 * scale_f - fw, origin.y + fy - fh * 0.5, fw, fh), false)
 
-	# 3. Exhaust flame jet from rear diffuser / high-mount exit!
-	if gas_on and exhaust_len > 2.0:
-		var ex_y: float = -7.5 if model_id == "mclaren" else -1.0
-		var ex_x: float = -43.5
-		var fc := _hdr(exhaust_col, 2.2 * hdr_mult, 0.92)
-		ci.draw_polygon(
-			PackedVector2Array([Vector2(ex_x, ex_y - 4.0), Vector2(ex_x - exhaust_len, ex_y + 0.5), Vector2(ex_x, ex_y + 4.0)]),
-			PackedColorArray([fc, Color(fc.r, fc.g, fc.b, 0.0), fc])
-		)
+	# Crisp pixel-art supercar body sprite.
+	var body_tex: ImageTexture = _get_body_tex(model_id, body_c, hi_c, sh_c, stripe_c, braking)
+	var rect := Rect2(origin.x - 34.0 * scale_f, origin.y - 15.0 * scale_f + susp_y * scale_f, float(SPRITE_W) * scale_f, float(SPRITE_H) * scale_f)
+	ci.draw_texture_rect(body_tex, rect, false)
 
-	# 4. Dispatch bespoke iconic supercar chassis, glass, wing, vents, lights!
-	var rim_style: String = "twin5"
-	match model_id:
-		"koenigsegg":
-			_draw_koenigsegg(ci, body_c, trim_c, accent_c, braking, hdr_mult)
-			rim_style = "turbine"
-		"porsche":
-			_draw_porsche(ci, body_c, trim_c, accent_c, braking, hdr_mult)
-			rim_style = "multi10"
-		"ferrari":
-			_draw_ferrari(ci, body_c, trim_c, accent_c, braking, hdr_mult)
-			rim_style = "star5"
-		"mclaren":
-			_draw_mclaren(ci, body_c, trim_c, accent_c, braking, hdr_mult)
-			rim_style = "yspoke"
-		_:
-			_draw_lamborghini(ci, body_c, trim_c, accent_c, braking, hdr_mult)
-			rim_style = "twin5"
-
-	# 5. Independent bouncing neon multi-spoke wheels!
-	var wy: float = 9.0 + susp_y
-	for wx in [-27.0, 27.5]:
-		_draw_wheel(ci, Vector2(wx, wy), rim_style, wheel_spin, trim_c, accent_c, hdr_mult)
+	# Independent bouncing & spinning pixel wheels locked cleanly inside wheel arches!
+	var w_tex: ImageTexture = _get_wheel_tex(model_id, rim_c, cal_c)
+	var w_sz: float = float(WHEEL_SZ) * scale_f
+	for wx in [-18.5, 17.5]:
+		var wc := origin + Vector2(wx * scale_f, 8.0 * scale_f + susp_y * 0.35 * scale_f)
+		ci.draw_set_transform(wc, wheel_spin, Vector2.ONE)
+		ci.draw_texture_rect(w_tex, Rect2(-w_sz * 0.5, -w_sz * 0.5, w_sz, w_sz), false)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-static func _draw_wheel(ci: CanvasItem, c: Vector2, style: String, spin: float, trim_c: Color, accent_c: Color, hdr_mult: float) -> void:
-	# Recessed dark wheel arch well.
-	ci.draw_circle(c, 14.5, Color(0.012, 0.015, 0.032, 1.0))
-	# Low-profile racing tire rubber.
-	ci.draw_arc(c, 11.4, 0.0, TAU, 26, Color(0.04, 0.05, 0.09, 1.0), 5.0)
-	# Glowing neon rim lip.
-	ci.draw_arc(c, 8.9, 0.0, TAU, 26, _hdr(trim_c, 1.85 * hdr_mult, 0.98), 2.1)
-	# Subtle brake caliper flash peeking through rim!
-	ci.draw_arc(c, 6.2, -0.5, 0.5, 8, _hdr(accent_c, 1.5 * hdr_mult, 0.55), 2.2)
+# ---------------------------------------------------------------------------
+# Procedural Pixel-Grid Helpers
+# ---------------------------------------------------------------------------
 
-	var sc := _hdr(accent_c, 1.35 * hdr_mult, 0.92)
-	match style:
-		"turbine":
-			# Koenigsegg signature 5-aero-slot disc!
-			for i in range(5):
-				var a: float = spin + float(i) * (TAU / 5.0)
-				ci.draw_arc(c, 6.0, a - 0.16, a + 0.16, 6, sc, 3.0)
-		"multi10":
-			# Porsche GT3 RS classic 10-spoke center-lock!
-			for i in range(10):
-				var a: float = spin + float(i) * (TAU / 10.0)
-				ci.draw_line(c, c + Vector2.from_angle(a) * 8.2, sc, 1.35)
-		"star5":
-			# Ferrari iconic crisp 5-point star rim!
-			for i in range(5):
-				var a: float = spin + float(i) * (TAU / 5.0)
-				ci.draw_line(c, c + Vector2.from_angle(a) * 8.4, sc, 2.2)
-		"yspoke":
-			# McLaren lightweight split Y-spoke!
-			for i in range(5):
-				var a: float = spin + float(i) * (TAU / 5.0)
-				var mid: Vector2 = c + Vector2.from_angle(a) * 3.8
-				ci.draw_line(c, mid, sc, 1.5)
-				ci.draw_line(mid, c + Vector2.from_angle(a - 0.24) * 8.2, sc, 1.35)
-				ci.draw_line(mid, c + Vector2.from_angle(a + 0.24) * 8.2, sc, 1.35)
-		_:
-			# Lamborghini razor twin-5 spoke!
-			for i in range(5):
-				var a: float = spin + float(i) * (TAU / 5.0)
-				ci.draw_line(c + Vector2.from_angle(a - 0.12) * 2.0, c + Vector2.from_angle(a - 0.08) * 8.4, sc, 1.5)
-				ci.draw_line(c + Vector2.from_angle(a + 0.12) * 2.0, c + Vector2.from_angle(a + 0.08) * 8.4, sc, 1.5)
-	ci.draw_circle(c, 2.5, _hdr(trim_c, 2.1 * hdr_mult, 1.0))
+static func _px_poly(img: Image, pts: Array, col: Color) -> void:
+	var min_y: int = SPRITE_H - 1
+	var max_y: int = 0
+	for p in pts:
+		min_y = mini(min_y, int(p.y))
+		max_y = maxi(max_y, int(p.y))
+	min_y = clampi(min_y, 0, SPRITE_H - 1)
+	max_y = clampi(max_y, 0, SPRITE_H - 1)
+	var n: int = pts.size()
+	for y in range(min_y, max_y + 1):
+		var xs: Array[float] = []
+		var fy: float = float(y) + 0.5
+		for i in range(n):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % n]
+			if (a.y <= fy and b.y > fy) or (b.y <= fy and a.y > fy):
+				var t: float = (fy - a.y) / (b.y - a.y)
+				xs.append(a.x + t * (b.x - a.x))
+		xs.sort()
+		var k: int = 0
+		while k + 1 < xs.size():
+			var x0: int = clampi(int(ceil(xs[k])), 0, SPRITE_W - 1)
+			var x1: int = clampi(int(floor(xs[k + 1])), 0, SPRITE_W - 1)
+			for x in range(x0, x1 + 1):
+				img.set_pixel(x, y, col)
+			k += 2
 
 
-# 1. VORTEX SV (Lamborghini Aventador / Revuelto razor wedge!)
-static func _draw_lamborghini(ci: CanvasItem, body_c: Color, trim_c: Color, accent_c: Color, braking: bool, h: float) -> void:
-	var hull := PackedVector2Array([
-		Vector2(-44.0, -2.0),
-		Vector2(-46.0, -11.5),
-		Vector2(-40.0, -16.5),
-		Vector2(-22.0, -17.5),
-		Vector2(-8.0, -24.0),   # razor angular peak
-		Vector2(8.0, -23.5),
-		Vector2(28.0, -11.0),   # extreme raked windshield
-		Vector2(44.5, -5.0),    # chisel wedge hood
-		Vector2(48.5, 1.0),     # sharp splitter nose
-		Vector2(45.5, 8.8),
-		Vector2(-42.0, 9.0),
-		Vector2(-45.5, 5.5),
-	])
-	_fill_poly(ci, hull, body_c)
-	_stroke_loop(ci, hull, _hdr(trim_c, 1.75 * h, 0.98), 2.1)
-
-	# Sharp angular stealth canopy glass.
-	var glass := PackedVector2Array([
-		Vector2(-14.5, -14.0), Vector2(-6.5, -21.2), Vector2(7.0, -20.8),
-		Vector2(24.0, -10.5), Vector2(-13.5, -10.2),
-	])
-	_fill_poly(ci, glass, Color(0.03, 0.08, 0.16, 0.97))
-	ci.draw_line(Vector2(2.0, -19.8), Vector2(14.0, -11.0), Color(0.85, 0.96, 1.0, 0.45), 2.2)
-
-	# Signature Y-shaped side air intake & hexagonal rear louvers.
-	ci.draw_polyline(PackedVector2Array([Vector2(-8.0, -9.0), Vector2(-15.5, -2.5), Vector2(-4.5, 3.0)]), _hdr(accent_c, 1.45 * h, 0.9), 2.0)
-	ci.draw_line(Vector2(-15.5, -2.5), Vector2(-24.0, -2.5), _hdr(trim_c, 1.3 * h, 0.8), 1.8)
-	for lx in [-24.0, -29.0, -34.0]:
-		ci.draw_line(Vector2(lx, -15.5), Vector2(lx - 4.0, -11.5), _hdr(trim_c, 1.1 * h, 0.65), 1.6)
-
-	# Aggressive angular GT wing.
-	ci.draw_line(Vector2(-38.0, -15.5), Vector2(-44.0, -26.5), Color(0.08, 0.10, 0.18, 1.0), 3.4)
-	_fill_poly(ci, PackedVector2Array([Vector2(-50.5, -28.0), Vector2(-34.0, -25.0), Vector2(-34.0, -22.2), Vector2(-50.5, -25.2)]), _hdr(trim_c, 1.85 * h, 1.0))
-
-	# Y-slash DRL headlight + angular rear blade taillight.
-	ci.draw_polyline(PackedVector2Array([Vector2(38.0, -4.5), Vector2(45.5, -1.5), Vector2(40.0, 1.8)]), Color(2.2 * h, 2.4 * h, 2.7 * h, 1.0), 2.4)
-	var tm: float = 2.7 * h if braking else 1.7 * h
-	ci.draw_polyline(PackedVector2Array([Vector2(-45.5, -10.5), Vector2(-41.5, -7.2), Vector2(-45.0, -4.0)]), Color(tm, 0.14, 0.36, 1.0), 3.0)
+static func _px_rect(img: Image, x: int, y: int, w: int, h: int, col: Color) -> void:
+	for py in range(maxi(0, y), mini(SPRITE_H, y + h)):
+		for px in range(maxi(0, x), mini(SPRITE_W, x + w)):
+			img.set_pixel(px, py, col)
 
 
-# 2. AETHER RS (Koenigsegg Jesko / Agera wrap-around visor & towering wing!)
-static func _draw_koenigsegg(ci: CanvasItem, body_c: Color, trim_c: Color, accent_c: Color, braking: bool, h: float) -> void:
-	var hull := PackedVector2Array([
-		Vector2(-44.5, -1.5),
-		Vector2(-46.0, -10.5),
-		Vector2(-39.0, -17.0),
-		Vector2(-24.0, -19.5),
-		Vector2(-10.0, -26.5),  # signature domed roof
-		Vector2(6.0, -26.2),
-		Vector2(21.0, -13.0),
-		Vector2(36.0, -9.5),
-		Vector2(45.5, -3.5),
-		Vector2(47.5, 4.0),
-		Vector2(44.5, 9.2),
-		Vector2(-42.0, 9.5),
-		Vector2(-45.5, 5.5),
-	])
-	_fill_poly(ci, hull, body_c)
-	_stroke_loop(ci, hull, _hdr(trim_c, 1.75 * h, 0.98), 2.1)
-
-	# Wrap-around fighter-jet visor cockpit glass!
-	var visor := PackedVector2Array([
-		Vector2(-16.0, -14.0), Vector2(-8.0, -24.2), Vector2(5.5, -24.0),
-		Vector2(19.5, -12.0), Vector2(12.0, -10.5), Vector2(-13.5, -11.0),
-	])
-	_fill_poly(ci, visor, Color(0.04, 0.08, 0.18, 0.98))
-	ci.draw_line(Vector2(-2.0, -22.5), Vector2(10.5, -12.2), Color(0.95, 0.85, 1.0, 0.48), 2.4)
-
-	# Sculpted aero carbon side blade + splitter lip.
-	ci.draw_line(Vector2(-28.0, -1.5), Vector2(18.0, -3.0), _hdr(accent_c, 1.45 * h, 0.85), 2.5)
-	ci.draw_line(Vector2(36.0, 7.2), Vector2(47.5, 7.2), _hdr(accent_c, 1.6 * h, 0.95), 2.2)
-
-	# Iconic towering top-mounted Jesko dual-blade swan-neck wing!
-	ci.draw_line(Vector2(-32.0, -18.5), Vector2(-39.0, -34.0), Color(0.09, 0.10, 0.18, 1.0), 3.6)
-	ci.draw_line(Vector2(-38.0, -17.0), Vector2(-43.0, -33.0), Color(0.09, 0.10, 0.18, 1.0), 2.6)
-	_fill_poly(ci, PackedVector2Array([Vector2(-52.0, -36.5), Vector2(-31.0, -32.5), Vector2(-31.0, -29.0), Vector2(-52.0, -33.0)]), _hdr(trim_c, 1.9 * h, 1.0))
-
-	# Vertical aero headlight & razor tail LED bar.
-	ci.draw_line(Vector2(43.0, -5.5), Vector2(46.0, 1.5), Color(2.2 * h, 2.4 * h, 2.7 * h, 1.0), 3.0)
-	var tm: float = 2.8 * h if braking else 1.75 * h
-	ci.draw_line(Vector2(-45.5, -10.5), Vector2(-43.5, -2.5), Color(tm, 0.14, 0.48, 1.0), 3.8)
+static func _fill_disc(img: Image, cx: int, cy: int, r: int, col: Color) -> void:
+	for py in range(maxi(0, cy - r), mini(SPRITE_H, cy + r + 1)):
+		for px in range(maxi(0, cx - r), mini(SPRITE_W, cx + r + 1)):
+			if (px - cx) * (px - cx) + (py - cy) * (py - cy) <= r * r:
+				img.set_pixel(px, py, col)
 
 
-# 3. KRONOS 911 (Porsche 911 GT3 RS iconic fastback silhouette!)
-static func _draw_porsche(ci: CanvasItem, body_c: Color, trim_c: Color, accent_c: Color, braking: bool, h: float) -> void:
-	var hull := PackedVector2Array([
-		Vector2(-42.0, -1.0),
-		Vector2(-44.0, -10.5),
-		Vector2(-38.0, -16.5),
-		Vector2(-24.0, -19.0),
-		Vector2(-11.0, -26.5),  # signature continuous fastback arc!
-		Vector2(4.0, -27.0),
-		Vector2(17.0, -15.5),
-		Vector2(29.0, -12.5),   # raised rounded 911 front fender
-		Vector2(41.5, -8.5),    # frog-eye headlight dome!
-		Vector2(45.0, -1.5),
-		Vector2(43.5, 8.8),
-		Vector2(-40.5, 9.0),
-		Vector2(-43.5, 5.2),
-	])
-	_fill_poly(ci, hull, body_c)
-	_stroke_loop(ci, hull, _hdr(trim_c, 1.75 * h, 0.98), 2.1)
-
-	# Curved 911 teardrop side greenhouse.
-	var glass := PackedVector2Array([
-		Vector2(-19.0, -15.0), Vector2(-10.0, -24.0), Vector2(3.5, -24.4),
-		Vector2(14.5, -14.2), Vector2(-17.0, -12.0),
-	])
-	_fill_poly(ci, glass, Color(0.03, 0.08, 0.15, 0.97))
-	ci.draw_line(Vector2(-1.0, -23.0), Vector2(8.0, -14.5), Color(0.95, 0.96, 1.0, 0.42), 2.2)
-
-	# Iconic GT3 RS front fender gill vents & clean racing stripe.
-	for gx in [22.0, 26.5, 31.0]:
-		ci.draw_line(Vector2(gx, -11.5), Vector2(gx + 2.0, -8.0), _hdr(accent_c, 1.45 * h, 0.88), 1.8)
-	ci.draw_line(Vector2(-32.0, 0.5), Vector2(22.0, 0.5), _hdr(accent_c, 1.4 * h, 0.78), 2.6)
-
-	# Iconic tall GT3 RS swan-neck rear wing!
-	ci.draw_line(Vector2(-35.0, -16.5), Vector2(-39.0, -32.5), Color(0.08, 0.10, 0.16, 1.0), 3.2)
-	_fill_poly(ci, PackedVector2Array([Vector2(-49.5, -34.0), Vector2(-30.0, -31.8), Vector2(-30.0, -28.6), Vector2(-49.5, -30.8)]), _hdr(trim_c, 1.85 * h, 1.0))
-
-	# Upright rounded Porsche headlight bubble + full-width rear LED bar!
-	ci.draw_circle(Vector2(40.5, -5.5), 4.0, Color(2.25 * h, 2.35 * h, 2.6 * h, 1.0))
-	var tm: float = 2.75 * h if braking else 1.75 * h
-	ci.draw_line(Vector2(-43.8, -9.8), Vector2(-39.2, -9.8), Color(tm, 0.16, 0.24, 1.0), 3.8)
+static func _apply_shade(img: Image, hi_c: Color, sh_c: Color, top_row: int, bot_row: int) -> void:
+	for x in range(SPRITE_W):
+		var first_y: int = -1
+		for y in range(SPRITE_H):
+			if img.get_pixel(x, y).a > 0.5:
+				first_y = y
+				break
+		if first_y >= 0 and first_y >= top_row:
+			var cur: Color = img.get_pixel(x, first_y)
+			if cur != CARBON and cur != GLASS_DARK and cur != GLASS_MID:
+				img.set_pixel(x, first_y, hi_c)
+				if first_y + 1 < SPRITE_H and img.get_pixel(x, first_y + 1).a > 0.5:
+					var cur2: Color = img.get_pixel(x, first_y + 1)
+					if cur2 != CARBON and cur2 != GLASS_DARK:
+						img.set_pixel(x, first_y + 1, hi_c)
+		for y in range(bot_row, SPRITE_H):
+			if img.get_pixel(x, y).a > 0.5:
+				var c: Color = img.get_pixel(x, y)
+				if c != CARBON:
+					img.set_pixel(x, y, sh_c)
 
 
-# 4. SCUDERIA F8 (Ferrari 488 / F8 sleek curves, side scoop, ducktail, twin round taillights!)
-static func _draw_ferrari(ci: CanvasItem, body_c: Color, trim_c: Color, accent_c: Color, braking: bool, h: float) -> void:
-	var hull := PackedVector2Array([
-		Vector2(-43.5, -1.0),
-		Vector2(-45.0, -9.5),
-		Vector2(-39.0, -14.8),  # sculpted ducktail flip (no big wing!)
-		Vector2(-28.0, -13.5),
-		Vector2(-15.0, -15.5),  # muscular curving rear haunch
-		Vector2(-6.0, -23.0),   # compact low cockpit dome
-		Vector2(9.0, -22.5),
-		Vector2(24.0, -11.5),
-		Vector2(41.5, -7.2),
-		Vector2(46.8, -0.5),
-		Vector2(44.5, 8.6),
-		Vector2(-41.5, 9.0),
-		Vector2(-44.8, 5.2),
-	])
-	_fill_poly(ci, hull, body_c)
-	_stroke_loop(ci, hull, _hdr(trim_c, 1.75 * h, 0.98), 2.1)
-
-	# Silky low dome cabin glass.
-	var glass := PackedVector2Array([
-		Vector2(-11.5, -13.5), Vector2(-4.5, -20.6), Vector2(8.0, -20.2),
-		Vector2(21.0, -10.8), Vector2(-9.5, -10.8),
-	])
-	_fill_poly(ci, glass, Color(0.03, 0.06, 0.12, 0.97))
-	ci.draw_line(Vector2(2.0, -19.2), Vector2(12.0, -11.2), Color(1.0, 0.92, 0.88, 0.45), 2.2)
-
-	# Signature sweeping Ferrari mid-engine side scoop!
-	_fill_poly(ci, PackedVector2Array([Vector2(-17.0, -8.5), Vector2(-2.0, -5.5), Vector2(-4.0, 2.0), Vector2(-19.0, -1.5)]), Color(0.02, 0.02, 0.04, 0.95))
-	ci.draw_line(Vector2(-17.0, -8.5), Vector2(6.0, -4.5), _hdr(accent_c, 1.45 * h, 0.85), 2.2)
-
-	# Sleek integrated ducktail aero lip highlight.
-	ci.draw_line(Vector2(-43.5, -13.8), Vector2(-34.0, -15.2), _hdr(trim_c, 1.95 * h, 1.0), 2.8)
-
-	# Sleek blade headlight + iconic twin round glowing taillights!
-	ci.draw_line(Vector2(36.0, -6.0), Vector2(44.5, -2.5), Color(2.3 * h, 2.35 * h, 2.55 * h, 1.0), 3.0)
-	var tm: float = 2.8 * h if braking else 1.85 * h
-	ci.draw_circle(Vector2(-43.5, -7.8), 3.1, Color(tm, 0.12, 0.16, 1.0))
-	ci.draw_circle(Vector2(-38.5, -7.8), 2.6, Color(tm, 0.12, 0.16, 1.0))
+static func _apply_outline(img: Image) -> void:
+	var to_mark: Array[Vector2i] = []
+	for y in range(SPRITE_H):
+		for x in range(SPRITE_W):
+			if img.get_pixel(x, y).a > 0.1:
+				continue
+			var adj: bool = false
+			for off in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+				var nx: int = x + off.x
+				var ny: int = y + off.y
+				if nx >= 0 and nx < SPRITE_W and ny >= 0 and ny < SPRITE_H:
+					if img.get_pixel(nx, ny).a > 0.5:
+						adj = true
+						break
+			if adj:
+				to_mark.append(Vector2i(x, y))
+	for p in to_mark:
+		img.set_pixel(p.x, p.y, OUTLINE)
 
 
-# 5. VALKYR P1 (McLaren P1 / Senna teardrop hypercar + deep boomerang door channel!)
-static func _draw_mclaren(ci: CanvasItem, body_c: Color, trim_c: Color, accent_c: Color, braking: bool, h: float) -> void:
-	var hull := PackedVector2Array([
-		Vector2(-44.0, -1.5),
-		Vector2(-45.5, -11.0),
-		Vector2(-39.5, -15.8),
-		Vector2(-22.0, -15.0),  # exposed low engine bay
-		Vector2(-8.0, -25.2),   # dramatic teardrop dome!
-		Vector2(8.0, -24.8),
-		Vector2(22.5, -12.0),
-		Vector2(38.0, -8.5),
-		Vector2(47.2, -1.8),    # low racing splitter nose
-		Vector2(45.2, 8.8),
-		Vector2(-42.0, 9.0),
-		Vector2(-45.2, 5.2),
-	])
-	_fill_poly(ci, hull, body_c)
-	_stroke_loop(ci, hull, _hdr(trim_c, 1.75 * h, 0.98), 2.1)
+static func _paint_glass_glint(img: Image, pts: Array) -> void:
+	_px_poly(img, pts, GLASS_DARK)
+	var min_x: int = SPRITE_W
+	var max_x: int = 0
+	var min_y: int = SPRITE_H
+	var max_y: int = 0
+	for p in pts:
+		min_x = mini(min_x, int(p.x))
+		max_x = maxi(max_x, int(p.x))
+		min_y = mini(min_y, int(p.y))
+		max_y = maxi(max_y, int(p.y))
+	for y in range(min_y + 1, max_y):
+		for x in range(min_x + 1, max_x):
+			if img.get_pixel(x, y) == GLASS_DARK:
+				var diag: int = (x - min_x) + (y - min_y)
+				if diag == 8 or diag == 9:
+					img.set_pixel(x, y, GLASS_HI)
+				elif y <= min_y + 2:
+					img.set_pixel(x, y, GLASS_MID)
 
-	# Full teardrop panoramic canopy glass.
-	var glass := PackedVector2Array([
-		Vector2(-15.5, -13.0), Vector2(-6.5, -23.0), Vector2(7.0, -22.6),
-		Vector2(19.5, -11.4), Vector2(-13.5, -10.8),
-	])
-	_fill_poly(ci, glass, Color(0.04, 0.06, 0.16, 0.97))
-	ci.draw_line(Vector2(0.0, -21.5), Vector2(10.5, -11.8), Color(0.92, 0.86, 1.0, 0.45), 2.2)
 
-	# Signature deep curved boomerang door undercut aero channel!
-	ci.draw_polyline(PackedVector2Array([Vector2(14.0, -4.5), Vector2(-2.0, 3.0), Vector2(-20.0, -6.5)]), _hdr(accent_c, 1.55 * h, 0.92), 2.8)
-	_fill_poly(ci, PackedVector2Array([Vector2(11.0, -3.5), Vector2(-2.5, 2.2), Vector2(-17.0, -5.5), Vector2(-3.5, -5.5)]), Color(0.015, 0.015, 0.035, 0.92))
+# ---------------------------------------------------------------------------
+# 5 Iconic Supercar Pixel Silhouettes (68x28)
+# ---------------------------------------------------------------------------
 
-	# Cantilevered forward-swept active rear wing!
-	ci.draw_line(Vector2(-35.0, -14.8), Vector2(-32.5, -27.5), Color(0.08, 0.08, 0.16, 1.0), 3.0)
-	_fill_poly(ci, PackedVector2Array([Vector2(-49.0, -30.5), Vector2(-30.0, -26.5), Vector2(-30.0, -23.5), Vector2(-49.0, -27.5)]), _hdr(trim_c, 1.85 * h, 1.0))
+# 1. Lamborghini (extreme low angular wedge, stealth louvers, sharp GT wing)
+static func _paint_lamborghini(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	_px_poly(img, [
+		Vector2(5, 19), Vector2(5, 14), Vector2(9, 12), Vector2(21, 12),
+		Vector2(29, 7), Vector2(39, 7), Vector2(50, 13), Vector2(63, 16),
+		Vector2(65, 19), Vector2(62, 23), Vector2(7, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 7, 20)
+	_paint_glass_glint(img, [Vector2(25, 12), Vector2(30, 8), Vector2(38, 8), Vector2(46, 13), Vector2(27, 13)])
+	# Black angular side Y-intake & rear engine slats.
+	_px_poly(img, [Vector2(22, 14), Vector2(30, 14), Vector2(30, 20), Vector2(24, 19)], CARBON)
+	for lx in [12, 15, 18]:
+		_px_rect(img, lx, 12, 2, 2, CARBON)
+	# Carbon splitter & side skirt.
+	_px_rect(img, 58, 22, 6, 2, CARBON)
+	_px_rect(img, 20, 22, 26, 2, stripe_c)
+	# Razor SV wing.
+	_px_rect(img, 7, 6, 3, 7, CARBON)
+	_px_rect(img, 2, 5, 13, 3, CARBON_HI)
+	# Lights.
+	_px_rect(img, 58, 16, 6, 2, Color(1.0, 0.98, 0.78))
+	_px_rect(img, 5, 14, 3, 3, Color(1.0, 0.16, 0.16) if braking else Color(0.84, 0.10, 0.14))
 
-	# Crescent headlight + ultra-thin curved LED tail strip.
-	ci.draw_arc(Vector2(41.0, -3.8), 4.5, -0.8, 0.7, 10, Color(2.25 * h, 2.35 * h, 2.7 * h, 1.0), 2.6)
-	var tm: float = 2.8 * h if braking else 1.75 * h
-	ci.draw_line(Vector2(-45.2, -10.2), Vector2(-44.0, -2.5), Color(tm, 0.18, 0.46, 1.0), 3.2)
+
+# 2. Koenigsegg (white hyper-aero body, orange racing stripe, wrap-around visor, tall wing)
+static func _paint_koenigsegg(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	_px_poly(img, [
+		Vector2(6, 19), Vector2(6, 14), Vector2(10, 11), Vector2(19, 10),
+		Vector2(28, 6), Vector2(38, 6), Vector2(46, 12), Vector2(58, 14),
+		Vector2(64, 17), Vector2(63, 23), Vector2(8, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 6, 20)
+	_paint_glass_glint(img, [Vector2(23, 12), Vector2(29, 7), Vector2(37, 7), Vector2(44, 12), Vector2(24, 13)])
+	# Signature orange speed stripe & side blade.
+	_px_rect(img, 18, 16, 34, 2, stripe_c)
+	_px_rect(img, 54, 21, 9, 2, stripe_c)
+	_px_rect(img, 23, 18, 7, 3, CARBON)
+	# Iconic towering Jesko dual-blade rear wing!
+	_px_rect(img, 10, 3, 3, 8, CARBON)
+	_px_rect(img, 6, 4, 2, 8, CARBON)
+	_px_rect(img, 2, 2, 16, 3, stripe_c)
+	_px_rect(img, 59, 15, 4, 4, Color(1.0, 0.98, 0.85))
+	_px_rect(img, 6, 14, 3, 4, Color(1.0, 0.14, 0.18) if braking else Color(0.84, 0.12, 0.16))
+
+
+# 3. Porsche 911 GT3 RS (rounded fastback arc, frog-eye headlight dome, tall swan-neck wing)
+static func _paint_porsche(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	_px_poly(img, [
+		Vector2(7, 19), Vector2(7, 14), Vector2(11, 11), Vector2(20, 10),
+		Vector2(29, 5), Vector2(38, 5), Vector2(45, 11), Vector2(56, 13),
+		Vector2(62, 16), Vector2(62, 23), Vector2(9, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 5, 20)
+	_paint_glass_glint(img, [Vector2(22, 12), Vector2(29, 6), Vector2(37, 6), Vector2(43, 11), Vector2(23, 13)])
+	# Crisp GT3 RS racing side stripe & fender louvers.
+	_px_rect(img, 17, 17, 29, 2, stripe_c)
+	for gx in [47, 50, 53]:
+		_px_rect(img, gx, 13, 1, 3, CARBON)
+	# Tall GT3 RS swan-neck wing!
+	_px_rect(img, 10, 2, 2, 9, CARBON)
+	_px_rect(img, 4, 2, 14, 3, CARBON_HI)
+	_px_rect(img, 3, 2, 2, 4, stripe_c)
+	# Upright rounded Porsche frog-eye headlight + full rear LED strip.
+	_fill_disc(img, 58, 16, 2, Color(1.0, 0.98, 0.80))
+	_px_rect(img, 7, 14, 5, 2, Color(1.0, 0.14, 0.14) if braking else Color(0.88, 0.10, 0.12))
+
+
+# 4. Ferrari F8 (Rosso Corsa curves, sweeping dark side scoop, ducktail flip, twin round lights)
+static func _paint_ferrari(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	_px_poly(img, [
+		Vector2(6, 19), Vector2(6, 14), Vector2(9, 12), Vector2(21, 12),
+		Vector2(29, 7), Vector2(39, 7), Vector2(48, 12), Vector2(60, 14),
+		Vector2(64, 18), Vector2(62, 23), Vector2(8, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 7, 20)
+	_paint_glass_glint(img, [Vector2(24, 13), Vector2(30, 8), Vector2(38, 8), Vector2(46, 13), Vector2(26, 13)])
+	# Sweeping mid-engine black side scoop & classic yellow Scuderia fender shield!
+	_px_poly(img, [Vector2(23, 15), Vector2(32, 15), Vector2(31, 20), Vector2(21, 19)], CARBON)
+	_px_rect(img, 46, 15, 3, 3, stripe_c) # Scuderia yellow shield badge!
+	# Sleek integrated ducktail lip (no tall wing).
+	_px_rect(img, 6, 11, 5, 2, hi_c)
+	# Swept blade headlight & iconic twin round red taillights!
+	_px_rect(img, 56, 15, 7, 2, Color(1.0, 0.98, 0.82))
+	var tc: Color = Color(1.0, 0.12, 0.10) if braking else Color(0.75, 0.08, 0.10)
+	_fill_disc(img, 7, 15, 1, tc)
+	_fill_disc(img, 11, 15, 1, tc)
+
+
+# 5. McLaren P1 (Papaya Spark orange, teardrop black canopy, deep boomerang door channel)
+static func _paint_mclaren(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	_px_poly(img, [
+		Vector2(6, 19), Vector2(6, 14), Vector2(10, 12), Vector2(21, 12),
+		Vector2(28, 6), Vector2(39, 6), Vector2(47, 12), Vector2(60, 15),
+		Vector2(64, 18), Vector2(62, 23), Vector2(8, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 6, 20)
+	# Iconic full carbon teardrop dome!
+	_px_poly(img, [Vector2(22, 12), Vector2(29, 6), Vector2(39, 6), Vector2(46, 12)], CARBON)
+	_paint_glass_glint(img, [Vector2(24, 12), Vector2(30, 7), Vector2(38, 7), Vector2(44, 12), Vector2(26, 12)])
+	# Signature deep boomerang carbon door undercut!
+	_px_poly(img, [Vector2(24, 15), Vector2(39, 15), Vector2(35, 21), Vector2(22, 19)], CARBON)
+	_px_rect(img, 45, 21, 18, 2, stripe_c)
+	# Cantilevered forward-swept rear wing!
+	_px_rect(img, 12, 6, 2, 7, CARBON)
+	_px_rect(img, 5, 5, 13, 3, CARBON_HI)
+	# Headlight crescent & thin rear LED strip.
+	_px_rect(img, 58, 16, 5, 2, Color(1.0, 0.98, 0.85))
+	_px_rect(img, 6, 14, 2, 5, Color(1.0, 0.14, 0.18) if braking else Color(0.86, 0.10, 0.16))

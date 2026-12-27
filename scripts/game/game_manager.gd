@@ -1,8 +1,8 @@
 class_name GameManager
 extends Node2D
-## Root gameplay coordinator for sideways neon supercar racing: manages 5-car
-## garage selection, 6-speed manual shifting inputs (W/S), A/D driving,
-## parallax track, live attract mode, countdown, rubber-banding, and results.
+## Root gameplay coordinator for 8-bit sideways Grand Prix racing: manages
+## 5 supercars, 6-speed gearbox shifting (W/S), A/D movement, flip speed boost,
+## Grand Prix crowd/flags, live attract mode, countdown, and results.
 
 enum State {
 	MENU,
@@ -51,7 +51,6 @@ func _ready() -> void:
 	trails_layer = Node2D.new()
 	trails_layer.name = "TrailsLayer"
 	trails_layer.z_index = 2
-	trails_layer.draw.connect(_draw_all_trails)
 	add_child(trails_layer)
 
 	vfx = VFXManager.new()
@@ -139,16 +138,16 @@ func _load_track(idx: int, attract_mode: bool) -> void:
 		car.gear_shifted.connect(_on_car_shifted)
 		add_child(car)
 
-		var start_x: float = active_track.start_x - 86.0 - float(i) * 56.0
+		var start_x: float = active_track.start_x - 42.0 - float(i) * 34.0
 		if attract_mode:
-			start_x = 1200.0 + float(i) * 90.0
+			start_x = 460.0 + float(i) * 56.0
 		car.reset_to_start(start_x)
 		car.is_ai = attract_mode or (not car.is_player)
 		car.race_enabled = attract_mode
 		car.show_label = (not attract_mode and game_mode == GameData.GameMode.RACE)
 		if attract_mode:
 			car.gear = 3
-			car.vel = Vector2(780.0 + float(i) * 32.0, 0.0)
+			car.vel = Vector2(390.0 + float(i) * 18.0, 0.0)
 		cars.append(car)
 		if car.is_player:
 			player_car = car
@@ -209,7 +208,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if state == State.MENU and player_car:
-		if player_car.pos.x >= active_track.finish_x - 1600.0:
+		if player_car.pos.x >= active_track.finish_x - 950.0:
 			_load_track(selected_track_index, true)
 			return
 
@@ -220,37 +219,36 @@ func _physics_process(delta: float) -> void:
 			_last_countdown_step = step
 			if step == 3:
 				track_renderer.set_countdown_stage(1)
-				hud.show_alert("3", Color(1.0, 0.28, 0.44), 0.85)
+				hud.show_alert("3", Color(1.0, 0.22, 0.22), 0.85)
 				AudioManager.play_sfx("countdown_beep", -2.0, 0.94)
 			elif step == 2:
 				track_renderer.set_countdown_stage(2)
-				hud.show_alert("2", Color(1.0, 0.72, 0.16), 0.85)
+				hud.show_alert("2", Color(1.0, 0.78, 0.14), 0.85)
 				AudioManager.play_sfx("countdown_beep", -2.0, 1.0)
 			elif step == 1:
 				track_renderer.set_countdown_stage(3)
-				hud.show_alert("1", Color(0.1, 0.98, 1.0), 0.85)
+				hud.show_alert("1", Color(0.98, 0.98, 0.94), 0.85)
 				AudioManager.play_sfx("countdown_beep", -1.5, 1.08)
 		if _countdown_timer <= 0.0:
 			state = State.RACING
 			hud.set_screen("race")
 			track_renderer.set_countdown_stage(4)
-			hud.show_alert("GO!", Color(0.15, 1.0, 0.78), 0.9)
+			hud.show_alert("GO!", Color(0.24, 0.90, 0.34), 0.9)
 			AudioManager.play_sfx("countdown_go", -1.5, 1.0)
 			for c in cars:
 				c.race_enabled = true
 			if camera:
-				camera.add_shake(4.5)
+				camera.add_shake(2.8)
 	elif state == State.RACING:
 		_race_elapsed += delta
 		if _race_elapsed > 2.2:
 			track_renderer.set_countdown_stage(0)
 
-	# Mild fair rubber-banding in Race mode.
 	if state == State.RACING and game_mode == GameData.GameMode.RACE and player_car:
 		for c in cars:
 			if c.is_ai and not c.finished:
 				var gap_x: float = c.pos.x - player_car.pos.x
-				c.ai_pace_mult = clampf(1.0 - (gap_x / 4600.0), 0.86, 1.12)
+				c.ai_pace_mult = clampf(1.0 - (gap_x / 2400.0), 0.86, 1.12)
 	else:
 		for c in cars:
 			c.ai_pace_mult = 1.0
@@ -258,7 +256,6 @@ func _physics_process(delta: float) -> void:
 	for c in cars:
 		c.step_car(delta)
 
-	# RPM-driven engine sound + rev-limiter flutter!
 	if state == State.RACING and player_car and not player_car.finished:
 		AudioManager.update_car_audio(player_car.rpm, 0.0, player_car.on_limiter, true)
 	elif state == State.COUNTDOWN and player_car:
@@ -288,17 +285,17 @@ func _get_sorted_racers() -> Array[RaceCar]:
 
 func _on_car_shifted(car: RaceCar, _new_gear: int, quality: int) -> void:
 	if car.is_player and state == State.RACING:
-		camera.add_shake(4.2 if quality == 1 else 1.8)
+		camera.add_shake(2.6 if quality == 1 else 1.2)
 
 
 func _on_car_boost(car: RaceCar, tier: int, _label: String, _color: Color) -> void:
 	if car.is_player and state == State.RACING:
-		camera.add_shake(2.5 + float(tier) * 1.9)
+		camera.add_shake(1.8 + float(tier) * 1.1)
 
 
 func _on_car_landing(car: RaceCar, intensity: float) -> void:
 	if car.is_player and state == State.RACING:
-		camera.add_shake(intensity * 6.5)
+		camera.add_shake(intensity * 3.8)
 		AudioManager.play_sfx("wall_hit", lerpf(-16.0, -7.0, intensity), randf_range(0.78, 0.92))
 
 
@@ -306,10 +303,10 @@ func _on_car_sector(car: RaceCar, sector_idx: int) -> void:
 	if state != State.RACING or not car.is_player:
 		return
 	if sector_idx == 2:
-		hud.show_alert("SECTOR 2", Color(0.15, 0.96, 1.0), 0.95)
+		hud.show_alert("SECTOR 2", Color(0.98, 0.98, 0.94), 0.95)
 		AudioManager.play_sfx("lap_chime", -3.0, 1.0)
 	elif sector_idx == 3:
-		hud.show_alert("FINAL SECTOR!", Color(1.0, 0.28, 0.72), 1.15)
+		hud.show_alert("FINAL SECTOR!", Color(1.0, 0.78, 0.14), 1.15)
 		AudioManager.play_sfx("final_lap", -2.0, 1.0)
 
 
@@ -330,9 +327,3 @@ func _on_car_finished(car: RaceCar) -> void:
 	AudioManager.silence_car_loops()
 	AudioManager.play_sfx("finish_win" if rank == 1 else "finish_lose", -1.5, 1.0)
 	hud.show_results(rank, player_car.finish_time, player_car.total_stunt_score, player_car.perfect_shifts, player_car.top_speed_kmh, sorted, game_mode, rec)
-
-
-func _draw_all_trails() -> void:
-	for c in cars:
-		if c != null:
-			c.draw_world_trails(trails_layer)

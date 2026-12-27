@@ -1,8 +1,9 @@
 class_name RaceHUD
 extends CanvasLayer
-## Glassmorphic neon UI for sideways supercar racing: live title screen with
-## interactive 5-supercar garage showcase, elevation track cards, 6-speed manual
-## gearbox tachometer HUD, pause overlay with volume sliders, and results.
+## Crisp classic 8-bit / 16-bit arcade UI sized cleanly for 640x360 pixels:
+## hard-bordered retro panels, bright motorsport palette (zero neon!),
+## interactive 5-supercar garage showcase, track cards, 6-speed gearbox cluster,
+## pause menu with volume sliders, and podium finish results.
 
 signal play_pressed()
 signal track_selected(index: int)
@@ -15,8 +16,12 @@ signal next_track_pressed()
 signal pause_toggled()
 signal mute_toggled()
 
-var _rain_rect: ColorRect
-var _rain_mat: ShaderMaterial
+const PANEL_BG: Color = Color(0.10, 0.11, 0.15, 0.90)
+const PANEL_BORDER: Color = Color(0.94, 0.94, 0.90, 1.0)
+const ACCENT_RED: Color = Color(0.88, 0.18, 0.18, 1.0)
+const ACCENT_GOLD: Color = Color(0.98, 0.80, 0.14, 1.0)
+const ACCENT_BLUE: Color = Color(0.20, 0.52, 0.90, 1.0)
+const INK_DARK: Color = Color(0.06, 0.06, 0.09, 1.0)
 
 var _menu_root: Control
 var _race_root: Control
@@ -36,7 +41,6 @@ var _track_cards: Array[Button] = []
 var _track_previews: Array[MinimapDraw] = []
 var _mode_race_btn: Button
 var _mode_ta_btn: Button
-var _eq_canvas: Control
 var _play_btn: Button
 var _menu_mute_btn: Button
 
@@ -75,7 +79,6 @@ var _selected_mode: int = GameData.GameMode.RACE
 var _tracks_meta: Array[Dictionary] = []
 var _tracks_data: Array[TrackData] = []
 var _time: float = 0.0
-var _current_state: String = "menu"
 
 
 func _ready() -> void:
@@ -86,7 +89,6 @@ func _ready() -> void:
 	_tracks_meta = GameData.get_tracks()
 	for meta in _tracks_meta:
 		_tracks_data.append(TrackData.build_from_def(meta))
-	_build_rain_overlay()
 	_build_menu_ui()
 	_build_race_ui()
 	_build_pause_ui()
@@ -97,12 +99,12 @@ func _ready() -> void:
 	_refresh_mode_buttons()
 
 
-func _make_style(bg: Color, border: Color, border_w: int = 1, radius: int = 10, pad_h: int = 14, pad_v: int = 10) -> StyleBoxFlat:
+func _make_style(bg: Color, border: Color, border_w: int = 2, pad_h: int = 6, pad_v: int = 4) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
 	s.set_border_width_all(border_w)
-	s.set_corner_radius_all(radius)
+	s.set_corner_radius_all(0) # Crisp sharp 8-bit square corners!
 	s.content_margin_left = pad_h
 	s.content_margin_right = pad_h
 	s.content_margin_top = pad_v
@@ -110,69 +112,58 @@ func _make_style(bg: Color, border: Color, border_w: int = 1, radius: int = 10, 
 	return s
 
 
-func _make_button(text: String, accent: Color, font_size: int = 16, min_sz: Vector2 = Vector2(140, 44)) -> Button:
+func _make_button(text: String, accent: Color, font_size: int = 11, min_sz: Vector2 = Vector2(72, 24)) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = min_sz
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_size_override("font_size", font_size)
-	b.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0, 1.0))
-	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
-	b.add_theme_color_override("font_pressed_color", Color(0.05, 0.08, 0.12, 1.0))
-	b.add_theme_stylebox_override("normal", _make_style(Color(0.03, 0.05, 0.12, 0.78), Color(accent.r, accent.g, accent.b, 0.65), 2, 10, 14, 8))
-	b.add_theme_stylebox_override("hover", _make_style(Color(accent.r * 0.28, accent.g * 0.28, accent.b * 0.28, 0.92), Color(accent.r, accent.g, accent.b, 1.0), 2, 10, 14, 8))
-	b.add_theme_stylebox_override("pressed", _make_style(Color(accent.r, accent.g, accent.b, 0.95), Color(1.0, 1.0, 1.0, 0.9), 2, 10, 14, 8))
+	b.add_theme_color_override("font_color", Color(0.98, 0.98, 0.95))
+	b.add_theme_color_override("font_hover_color", INK_DARK)
+	b.add_theme_color_override("font_pressed_color", INK_DARK)
+	b.add_theme_stylebox_override("normal", _make_style(PANEL_BG, accent, 2, 8, 4))
+	b.add_theme_stylebox_override("hover", _make_style(accent, PANEL_BORDER, 2, 8, 4))
+	b.add_theme_stylebox_override("pressed", _make_style(ACCENT_GOLD, INK_DARK, 2, 8, 4))
 	b.mouse_entered.connect(func(): AudioManager.play_sfx("ui_hover", -10.0, 1.0))
 	return b
 
 
-func _make_label(text: String, font_size: int = 16, col: Color = Color(0.94, 0.97, 1.0, 1.0)) -> Label:
+func _make_label(text: String, font_size: int = 10, col: Color = Color(0.98, 0.98, 0.95)) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.78))
+	l.add_theme_color_override("font_shadow_color", INK_DARK)
 	l.add_theme_constant_override("shadow_offset_x", 1)
-	l.add_theme_constant_override("shadow_offset_y", 2)
+	l.add_theme_constant_override("shadow_offset_y", 1)
 	return l
 
 
 func _make_stat_bar(parent: VBoxContainer, label_txt: String, col: Color) -> ProgressBar:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var lbl := _make_label(label_txt, 10, Color(0.76, 0.86, 0.96, 0.92))
-	lbl.custom_minimum_size = Vector2(36, 0)
+	row.add_theme_constant_override("separation", 4)
+	var lbl := _make_label(label_txt, 8, Color(0.88, 0.88, 0.86))
+	lbl.custom_minimum_size = Vector2(28, 0)
 	row.add_child(lbl)
 
 	var bar := ProgressBar.new()
 	bar.min_value = 0.0
 	bar.max_value = 1.0
 	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(118, 8)
+	bar.custom_minimum_size = Vector2(88, 7)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.08, 0.12, 0.22, 0.88)
-	bg.set_corner_radius_all(3)
+	bg.bg_color = Color(0.18, 0.20, 0.26)
+	bg.border_color = INK_DARK
+	bg.set_border_width_all(1)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = col
-	fill.set_corner_radius_all(3)
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
 	row.add_child(bar)
 	parent.add_child(row)
 	return bar
-
-
-func _build_rain_overlay() -> void:
-	_rain_rect = ColorRect.new()
-	_rain_rect.name = "RainPostFX"
-	_rain_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_rain_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rain_mat = ShaderMaterial.new()
-	_rain_mat.shader = load("res://shaders/rain_overlay.gdshader")
-	_rain_rect.material = _rain_mat
-	add_child(_rain_rect)
 
 
 func _build_menu_ui() -> void:
@@ -182,19 +173,20 @@ func _build_menu_ui() -> void:
 	_menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_menu_root)
 
+	# Soft warm dark dim so sunlit Grand Prix grandstands still shine right behind!
 	var scrim := ColorRect.new()
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(0.008, 0.010, 0.028, 0.44)
+	scrim.color = Color(0.06, 0.08, 0.14, 0.36)
 	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_root.add_child(scrim)
 
-	_menu_mute_btn = _make_button("AUDIO: ON", Color(0.0, 0.92, 1.0), 12, Vector2(114, 32))
+	_menu_mute_btn = _make_button("SFX: ON", ACCENT_GOLD, 9, Vector2(64, 20))
 	_menu_mute_btn.anchor_left = 1.0
 	_menu_mute_btn.anchor_right = 1.0
-	_menu_mute_btn.offset_left = -140.0
-	_menu_mute_btn.offset_right = -24.0
-	_menu_mute_btn.offset_top = 18.0
-	_menu_mute_btn.offset_bottom = 50.0
+	_menu_mute_btn.offset_left = -74.0
+	_menu_mute_btn.offset_right = -10.0
+	_menu_mute_btn.offset_top = 8.0
+	_menu_mute_btn.offset_bottom = 28.0
 	_menu_mute_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		mute_toggled.emit()
@@ -208,40 +200,33 @@ func _build_menu_ui() -> void:
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	center.add_child(vbox)
 
-	# Title block.
+	# Classic bold arcade title!
 	var title_box := VBoxContainer.new()
 	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	title_box.add_theme_constant_override("separation", 2)
+	title_box.add_theme_constant_override("separation", 0)
 	vbox.add_child(title_box)
 
-	var title_lbl := _make_label("ANHEDONIA", 58, Color(0.94, 0.99, 1.0, 1.0))
+	var title_lbl := _make_label("ANHEDONIA GP", 34, ACCENT_GOLD)
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.65, 0.95, 0.85))
-	title_lbl.add_theme_constant_override("shadow_offset_x", 0)
-	title_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	title_lbl.add_theme_color_override("font_shadow_color", ACCENT_RED)
+	title_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	title_box.add_child(title_lbl)
 
-	var sub_lbl := _make_label("MIDNIGHT  HIGHWAY  ·  6-SPEED MANUAL", 14, Color(1.0, 0.36, 0.72, 0.98))
+	var sub_lbl := _make_label("8-BIT SUPERCAR CHAMPIONSHIP  ·  6-SPEED MANUAL", 9, Color(0.98, 0.98, 0.94))
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_box.add_child(sub_lbl)
 
-	_eq_canvas = Control.new()
-	_eq_canvas.custom_minimum_size = Vector2(300, 18)
-	_eq_canvas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_eq_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_eq_canvas.draw.connect(_draw_menu_eq)
-	vbox.add_child(_eq_canvas)
-
-	# Interactive 5-Supercar Garage Showcase!
+	# 5-Supercar Garage Showcase!
 	var garage_row := HBoxContainer.new()
 	garage_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	garage_row.add_theme_constant_override("separation", 12)
+	garage_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(garage_row)
 
-	var prev_btn := _make_button("◀", Color(0.0, 0.94, 1.0), 20, Vector2(46, 84))
+	var prev_btn := _make_button("<", ACCENT_GOLD, 16, Vector2(28, 62))
 	prev_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0, 0.95)
 		_selected_car_idx = (_selected_car_idx - 1 + _models_meta.size()) % _models_meta.size()
@@ -251,40 +236,40 @@ func _build_menu_ui() -> void:
 	garage_row.add_child(prev_btn)
 
 	_car_card_panel = PanelContainer.new()
-	_car_card_panel.custom_minimum_size = Vector2(544, 128)
-	_car_card_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.035, 0.095, 0.86), Color(0.0, 0.96, 1.0, 0.82), 2, 14, 16, 10))
+	_car_card_panel.custom_minimum_size = Vector2(360, 80)
+	_car_card_panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, ACCENT_GOLD, 2, 10, 6))
 	garage_row.add_child(_car_card_panel)
 
 	var card_hb := HBoxContainer.new()
-	card_hb.add_theme_constant_override("separation", 16)
+	card_hb.add_theme_constant_override("separation", 10)
 	_car_card_panel.add_child(card_hb)
 
 	_car_preview = CarPreviewDraw.new()
-	_car_preview.custom_minimum_size = Vector2(280, 104)
+	_car_preview.custom_minimum_size = Vector2(180, 66)
 	card_hb.add_child(_car_preview)
 
 	var spec_vb := VBoxContainer.new()
 	spec_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	spec_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spec_vb.add_theme_constant_override("separation", 5)
+	spec_vb.add_theme_constant_override("separation", 3)
 	card_hb.add_child(spec_vb)
 
 	var name_row := HBoxContainer.new()
 	spec_vb.add_child(name_row)
-	_car_name_lbl = _make_label("VORTEX SV", 21, Color(0.96, 0.99, 1.0, 1.0))
+	_car_name_lbl = _make_label("VORTEX SV", 13, Color(0.98, 0.98, 0.94))
 	_car_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(_car_name_lbl)
-	_car_counter_lbl = _make_label("1 / 5", 12, Color(0.7, 0.84, 0.98, 0.88))
+	_car_counter_lbl = _make_label("1/5", 9, Color(0.84, 0.86, 0.90))
 	name_row.add_child(_car_counter_lbl)
 
-	_car_tag_lbl = _make_label("BULL WEDGE  ·  V12", 11, Color(0.0, 0.95, 1.0, 0.95))
+	_car_tag_lbl = _make_label("BULL WEDGE  V12", 8, ACCENT_GOLD)
 	spec_vb.add_child(_car_tag_lbl)
 
-	_car_stat_spd = _make_stat_bar(spec_vb, "SPD", Color(0.0, 0.95, 1.0, 1.0))
-	_car_stat_acc = _make_stat_bar(spec_vb, "ACC", Color(1.0, 0.72, 0.10, 1.0))
-	_car_stat_aero = _make_stat_bar(spec_vb, "AERO", Color(1.0, 0.24, 0.66, 1.0))
+	_car_stat_spd = _make_stat_bar(spec_vb, "SPD", Color(0.96, 0.28, 0.24))
+	_car_stat_acc = _make_stat_bar(spec_vb, "ACC", ACCENT_GOLD)
+	_car_stat_aero = _make_stat_bar(spec_vb, "AERO", Color(0.28, 0.72, 0.98))
 
-	var next_btn := _make_button("▶", Color(0.0, 0.94, 1.0), 20, Vector2(46, 84))
+	var next_btn := _make_button(">", ACCENT_GOLD, 16, Vector2(28, 62))
 	next_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0, 1.05)
 		_selected_car_idx = (_selected_car_idx + 1) % _models_meta.size()
@@ -293,10 +278,10 @@ func _build_menu_ui() -> void:
 	)
 	garage_row.add_child(next_btn)
 
-	# 3 Track Selector Cards with live elevation profiles!
+	# 3 Track Selector Cards!
 	var cards_row := HBoxContainer.new()
 	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cards_row.add_theme_constant_override("separation", 14)
+	cards_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(cards_row)
 
 	_track_cards.clear()
@@ -304,7 +289,7 @@ func _build_menu_ui() -> void:
 	for i in range(_tracks_data.size()):
 		var td: TrackData = _tracks_data[i]
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(210, 126)
+		card.custom_minimum_size = Vector2(146, 76)
 		card.focus_mode = Control.FOCUS_NONE
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var idx_copy: int = i
@@ -318,30 +303,30 @@ func _build_menu_ui() -> void:
 
 		var cv := VBoxContainer.new()
 		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
-		cv.offset_left = 10
-		cv.offset_right = -10
-		cv.offset_top = 8
-		cv.offset_bottom = -8
+		cv.offset_left = 5
+		cv.offset_right = -5
+		cv.offset_top = 4
+		cv.offset_bottom = -4
 		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cv.add_theme_constant_override("separation", 3)
+		cv.add_theme_constant_override("separation", 2)
 		card.add_child(cv)
 
 		var preview := MinimapDraw.new()
-		preview.custom_minimum_size = Vector2(186, 62)
+		preview.custom_minimum_size = Vector2(134, 38)
 		preview.show_cars = false
-		preview.stroke_width = 2.6
-		preview.padding = 7.0
+		preview.stroke_width = 2.0
+		preview.padding = 4.0
 		preview.set_track_data(td, [])
 		cv.add_child(preview)
 		_track_previews.append(preview)
 
-		var name_l := _make_label(td.track_name, 15, Color(0.95, 0.98, 1.0, 1.0))
+		var name_l := _make_label(td.track_name, 10, Color(0.98, 0.98, 0.94))
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cv.add_child(name_l)
 
-		var diff_str: String = "★".repeat(td.difficulty) + "☆".repeat(3 - td.difficulty)
+		var diff_str: String = "*".repeat(td.difficulty)
 		var best_t: float = GameData.load_best_time(td.id, "race")
-		var meta_l := _make_label("%s   BEST %s" % [diff_str, GameData.format_time(best_t)], 11, Color(0.75, 0.85, 0.96, 0.9))
+		var meta_l := _make_label("%s BEST %s" % [diff_str, GameData.format_time(best_t)], 8, Color(0.84, 0.86, 0.90))
 		meta_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		meta_l.name = "BestLabel"
 		cv.add_child(meta_l)
@@ -351,10 +336,10 @@ func _build_menu_ui() -> void:
 
 	var mode_row := HBoxContainer.new()
 	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	mode_row.add_theme_constant_override("separation", 12)
+	mode_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(mode_row)
 
-	_mode_race_btn = _make_button("RACE  ·  4 CARS", Color(0.0, 0.94, 1.0), 13, Vector2(168, 36))
+	_mode_race_btn = _make_button("RACE (4 CARS)", ACCENT_BLUE, 9, Vector2(104, 24))
 	_mode_race_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		_selected_mode = GameData.GameMode.RACE
@@ -363,7 +348,7 @@ func _build_menu_ui() -> void:
 	)
 	mode_row.add_child(_mode_race_btn)
 
-	_mode_ta_btn = _make_button("TIME ATTACK", Color(1.0, 0.24, 0.66), 13, Vector2(158, 36))
+	_mode_ta_btn = _make_button("TIME ATTACK", ACCENT_RED, 9, Vector2(96, 24))
 	_mode_ta_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		_selected_mode = GameData.GameMode.TIME_ATTACK
@@ -372,7 +357,7 @@ func _build_menu_ui() -> void:
 	)
 	mode_row.add_child(_mode_ta_btn)
 
-	_play_btn = _make_button("RACE   ▸", Color(0.0, 0.96, 1.0), 21, Vector2(236, 52))
+	_play_btn = _make_button("START RACE >", ACCENT_GOLD, 14, Vector2(148, 34))
 	_play_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_play_btn.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -3.0, 1.1)
@@ -380,14 +365,14 @@ func _build_menu_ui() -> void:
 	)
 	vbox.add_child(_play_btn)
 
-	var hint_lbl := _make_label("A / D  LEFT / RIGHT    ·    W  SHIFT UP    ·    S  SHIFT DOWN    ·    SPACE  AIR FLIP    ·    R  RESTART    ·    M  AUDIO", 12, Color(0.84, 0.92, 1.0, 0.88))
+	var hint_lbl := _make_label("A/D: MOVE   W: GEAR UP   S: GEAR DOWN   SPACE: FLIP BOOST   R: RESTART   M: AUDIO", 9, Color(0.98, 0.98, 0.92))
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_lbl.anchor_left = 0.0
 	hint_lbl.anchor_right = 1.0
 	hint_lbl.anchor_top = 1.0
 	hint_lbl.anchor_bottom = 1.0
-	hint_lbl.offset_top = -32.0
-	hint_lbl.offset_bottom = -10.0
+	hint_lbl.offset_top = -18.0
+	hint_lbl.offset_bottom = -4.0
 	_menu_root.add_child(hint_lbl)
 
 
@@ -398,119 +383,119 @@ func _build_race_ui() -> void:
 	_race_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_race_root)
 
-	# Top-Left: Rank & Sector panel.
+	# Top-Left: Position & Sector panel.
 	var tl_panel := PanelContainer.new()
-	tl_panel.position = Vector2(22, 18)
-	tl_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.03, 0.08, 0.68), Color(0.0, 0.92, 1.0, 0.50), 1, 10, 16, 10))
+	tl_panel.position = Vector2(10, 8)
+	tl_panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, PANEL_BORDER, 2, 8, 5))
 	tl_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(tl_panel)
 
 	var tl_row := HBoxContainer.new()
-	tl_row.add_theme_constant_override("separation", 16)
+	tl_row.add_theme_constant_override("separation", 8)
 	tl_panel.add_child(tl_row)
 
-	_rank_lbl = _make_label("1ST", 38, Color(0.15, 0.98, 1.0, 1.0))
+	_rank_lbl = _make_label("1ST", 22, ACCENT_GOLD)
 	tl_row.add_child(_rank_lbl)
 
 	var tl_info := VBoxContainer.new()
 	tl_info.alignment = BoxContainer.ALIGNMENT_CENTER
-	tl_info.add_theme_constant_override("separation", 1)
+	tl_info.add_theme_constant_override("separation", 0)
 	tl_row.add_child(tl_info)
 
-	_sector_lbl = _make_label("SECTOR 1 / 3  ·  0%", 15, Color(0.95, 0.98, 1.0, 1.0))
+	_sector_lbl = _make_label("SEC 1/3  0%", 9, Color(0.98, 0.98, 0.94))
 	tl_info.add_child(_sector_lbl)
 
-	_best_lbl = _make_label("BEST  --:--.--", 12, Color(0.75, 0.85, 0.96, 0.88))
+	_best_lbl = _make_label("BEST --:--.--", 8, Color(0.84, 0.86, 0.90))
 	tl_info.add_child(_best_lbl)
 
-	# Top-Center: Race Timer + Live Air/Stunt readout.
+	# Top-Center: Timer & Stunt/Boost Indicator.
 	var tc_wrap := VBoxContainer.new()
 	tc_wrap.anchor_left = 0.5
 	tc_wrap.anchor_right = 0.5
-	tc_wrap.offset_left = -180.0
-	tc_wrap.offset_right = 180.0
-	tc_wrap.offset_top = 18.0
-	tc_wrap.offset_bottom = 120.0
-	tc_wrap.add_theme_constant_override("separation", 6)
+	tc_wrap.offset_left = -95.0
+	tc_wrap.offset_right = 95.0
+	tc_wrap.offset_top = 8.0
+	tc_wrap.offset_bottom = 66.0
+	tc_wrap.add_theme_constant_override("separation", 3)
 	tc_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(tc_wrap)
 
 	var timer_panel := PanelContainer.new()
 	timer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	timer_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.03, 0.08, 0.66), Color(1.0, 0.25, 0.65, 0.48), 1, 8, 18, 5))
+	timer_panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, ACCENT_RED, 2, 10, 3))
 	tc_wrap.add_child(timer_panel)
 
-	_timer_lbl = _make_label("00:00.00", 24, Color(0.96, 0.98, 1.0, 1.0))
+	_timer_lbl = _make_label("00:00.00", 14, Color(0.98, 0.98, 0.94))
 	_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	timer_panel.add_child(_timer_lbl)
 
-	_stunt_lbl = _make_label("", 18, Color(1.0, 0.82, 0.18, 1.0))
+	_stunt_lbl = _make_label("", 10, ACCENT_GOLD)
 	_stunt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc_wrap.add_child(_stunt_lbl)
 
-	# Center alerts (3-2-1-GO! / SECTOR).
-	_alert_lbl = _make_label("", 66, Color(1.0, 1.0, 1.0, 1.0))
+	# Center alerts (3-2-1-GO! / SEC 2).
+	_alert_lbl = _make_label("", 36, ACCENT_GOLD)
 	_alert_lbl.anchor_left = 0.5
 	_alert_lbl.anchor_right = 0.5
 	_alert_lbl.anchor_top = 0.34
 	_alert_lbl.anchor_bottom = 0.34
-	_alert_lbl.offset_left = -360.0
-	_alert_lbl.offset_right = 360.0
-	_alert_lbl.offset_top = -48.0
-	_alert_lbl.offset_bottom = 48.0
+	_alert_lbl.offset_left = -180.0
+	_alert_lbl.offset_right = 180.0
+	_alert_lbl.offset_top = -26.0
+	_alert_lbl.offset_bottom = 26.0
 	_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_alert_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_alert_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(_alert_lbl)
 
-	# Top-Right: Elevation Profile Minimap + Mute / Pause buttons.
+	# Top-Right: Elevation Map + Mute / Pause buttons.
 	var top_right := VBoxContainer.new()
 	top_right.anchor_left = 1.0
 	top_right.anchor_right = 1.0
-	top_right.offset_left = -268.0
-	top_right.offset_right = -20.0
-	top_right.offset_top = 18.0
-	top_right.offset_bottom = 172.0
-	top_right.add_theme_constant_override("separation", 8)
+	top_right.offset_left = -142.0
+	top_right.offset_right = -10.0
+	top_right.offset_top = 8.0
+	top_right.offset_bottom = 92.0
+	top_right.add_theme_constant_override("separation", 4)
 	top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(top_right)
 
 	var map_panel := PanelContainer.new()
-	map_panel.custom_minimum_size = Vector2(248, 92)
-	map_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.03, 0.08, 0.68), Color(0.0, 0.92, 1.0, 0.48), 1, 10, 4, 4))
+	map_panel.custom_minimum_size = Vector2(132, 48)
+	map_panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, PANEL_BORDER, 2, 2, 2))
 	map_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_right.add_child(map_panel)
 
 	_minimap = MinimapDraw.new()
 	_minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_minimap.show_cars = true
-	_minimap.stroke_width = 2.6
-	_minimap.padding = 12.0
+	_minimap.stroke_width = 2.0
+	_minimap.padding = 6.0
 	map_panel.add_child(_minimap)
 
 	var icon_row := HBoxContainer.new()
 	icon_row.alignment = BoxContainer.ALIGNMENT_END
-	icon_row.add_theme_constant_override("separation", 6)
+	icon_row.add_theme_constant_override("separation", 4)
 	top_right.add_child(icon_row)
 
-	_race_mute_btn = _make_button("M: ON", Color(0.0, 0.92, 1.0), 11, Vector2(72, 28))
+	_race_mute_btn = _make_button("M:ON", ACCENT_GOLD, 8, Vector2(40, 18))
 	_race_mute_btn.pressed.connect(func(): mute_toggled.emit())
 	icon_row.add_child(_race_mute_btn)
 
-	var pause_btn := _make_button("PAUSE", Color(1.0, 0.25, 0.65), 11, Vector2(76, 28))
+	var pause_btn := _make_button("PAUSE", ACCENT_RED, 8, Vector2(46, 18))
 	pause_btn.pressed.connect(func(): pause_toggled.emit())
 	icon_row.add_child(pause_btn)
 
-	# Bottom-Left: Live Standings strip.
+	# Bottom-Left: Standings list.
 	var bl_wrap := VBoxContainer.new()
 	bl_wrap.anchor_top = 1.0
 	bl_wrap.anchor_bottom = 1.0
-	bl_wrap.offset_left = 22.0
-	bl_wrap.offset_right = 205.0
-	bl_wrap.offset_top = -152.0
-	bl_wrap.offset_bottom = -20.0
+	bl_wrap.offset_left = 10.0
+	bl_wrap.offset_right = 112.0
+	bl_wrap.offset_top = -84.0
+	bl_wrap.offset_bottom = -8.0
 	bl_wrap.alignment = BoxContainer.ALIGNMENT_END
-	bl_wrap.add_theme_constant_override("separation", 4)
+	bl_wrap.add_theme_constant_override("separation", 2)
 	bl_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(bl_wrap)
 	_standings_box = bl_wrap
@@ -518,26 +503,26 @@ func _build_race_ui() -> void:
 	_standing_rows.clear()
 	for i in range(4):
 		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.03, 0.08, 0.62), Color(0.3, 0.4, 0.55, 0.35), 1, 6, 10, 4))
+		row.add_theme_stylebox_override("panel", _make_style(PANEL_BG, Color(0.5, 0.52, 0.58), 1, 5, 2))
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var lbl := _make_label("%d. ---" % (i + 1), 13, Color(0.9, 0.95, 1.0, 0.95))
+		var lbl := _make_label("%d. ---" % (i + 1), 8, Color(0.96, 0.96, 0.94))
 		lbl.name = "RowLbl"
 		row.add_child(lbl)
 		bl_wrap.add_child(row)
 		_standing_rows.append(row)
 
-	# Bottom-Right: 6-Speed Gearbox Tachometer + Digital Speedometer!
+	# Bottom-Right: Retro 8-Bit 6-Speed Gearbox Tachometer Cluster!
 	_gauge_canvas = Control.new()
 	_gauge_canvas.anchor_left = 1.0
 	_gauge_canvas.anchor_right = 1.0
 	_gauge_canvas.anchor_top = 1.0
 	_gauge_canvas.anchor_bottom = 1.0
-	_gauge_canvas.offset_left = -290.0
-	_gauge_canvas.offset_right = -18.0
-	_gauge_canvas.offset_top = -222.0
-	_gauge_canvas.offset_bottom = -16.0
+	_gauge_canvas.offset_left = -150.0
+	_gauge_canvas.offset_right = -10.0
+	_gauge_canvas.offset_top = -84.0
+	_gauge_canvas.offset_bottom = -8.0
 	_gauge_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_gauge_canvas.draw.connect(_draw_gearbox_cluster)
+	_gauge_canvas.draw.connect(_draw_retro_gearbox)
 	_race_root.add_child(_gauge_canvas)
 
 
@@ -549,7 +534,7 @@ func _build_pause_ui() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.008, 0.012, 0.03, 0.72)
+	dim.color = Color(0.05, 0.06, 0.10, 0.68)
 	_pause_root.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -557,19 +542,19 @@ func _build_pause_ui() -> void:
 	_pause_root.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(360, 0)
-	panel.add_theme_stylebox_override("panel", _make_style(Color(0.025, 0.04, 0.10, 0.95), Color(0.0, 0.94, 1.0, 0.75), 2, 14, 28, 26))
+	panel.custom_minimum_size = Vector2(230, 0)
+	panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, ACCENT_GOLD, 2, 16, 14))
 	center.add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 7)
 	panel.add_child(vb)
 
-	var hdr := _make_label("PAUSED", 34, Color(0.95, 0.98, 1.0, 1.0))
+	var hdr := _make_label("PAUSED", 20, ACCENT_GOLD)
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(hdr)
 
-	vb.add_child(_make_label("MUSIC VOLUME", 12, Color(0.75, 0.88, 1.0, 0.9)))
+	vb.add_child(_make_label("MUSIC VOLUME", 8, Color(0.88, 0.88, 0.86)))
 	_music_slider = HSlider.new()
 	_music_slider.min_value = 0.0
 	_music_slider.max_value = 1.0
@@ -578,7 +563,7 @@ func _build_pause_ui() -> void:
 	_music_slider.value_changed.connect(func(v: float): AudioManager.set_music_volume(v))
 	vb.add_child(_music_slider)
 
-	vb.add_child(_make_label("SFX VOLUME", 12, Color(0.75, 0.88, 1.0, 0.9)))
+	vb.add_child(_make_label("SFX VOLUME", 8, Color(0.88, 0.88, 0.86)))
 	_sfx_slider = HSlider.new()
 	_sfx_slider.min_value = 0.0
 	_sfx_slider.max_value = 1.0
@@ -587,21 +572,21 @@ func _build_pause_ui() -> void:
 	_sfx_slider.value_changed.connect(func(v: float): AudioManager.set_sfx_volume(v))
 	vb.add_child(_sfx_slider)
 
-	var resume_b := _make_button("RESUME", Color(0.0, 0.94, 1.0), 16, Vector2(0, 44))
+	var resume_b := _make_button("RESUME", ACCENT_GOLD, 11, Vector2(0, 26))
 	resume_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		resume_pressed.emit()
 	)
 	vb.add_child(resume_b)
 
-	var restart_b := _make_button("RESTART", Color(1.0, 0.72, 0.08), 15, Vector2(0, 40))
+	var restart_b := _make_button("RESTART", ACCENT_BLUE, 10, Vector2(0, 24))
 	restart_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		restart_pressed.emit()
 	)
 	vb.add_child(restart_b)
 
-	var menu_b := _make_button("MAIN MENU", Color(1.0, 0.2, 0.62), 15, Vector2(0, 40))
+	var menu_b := _make_button("MAIN MENU", ACCENT_RED, 10, Vector2(0, 24))
 	menu_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -5.0)
 		menu_pressed.emit()
@@ -617,7 +602,7 @@ func _build_results_ui() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.008, 0.012, 0.03, 0.74)
+	dim.color = Color(0.05, 0.06, 0.10, 0.72)
 	_results_root.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -625,26 +610,26 @@ func _build_results_ui() -> void:
 	_results_root.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(540, 0)
-	panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.035, 0.095, 0.95), Color(0.0, 0.94, 1.0, 0.75), 2, 16, 30, 26))
+	panel.custom_minimum_size = Vector2(340, 0)
+	panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, ACCENT_GOLD, 2, 16, 14))
 	center.add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 8)
 	panel.add_child(vb)
 
-	_res_title_lbl = _make_label("1ST PLACE  ·  VICTORY", 34, Color(0.15, 0.98, 1.0, 1.0))
+	_res_title_lbl = _make_label("1ST PLACE!", 20, ACCENT_GOLD)
 	_res_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(_res_title_lbl)
 
-	_res_record_lbl = _make_label("", 15, Color(1.0, 0.80, 0.15, 1.0))
+	_res_record_lbl = _make_label("", 9, Color(0.98, 0.88, 0.24))
 	_res_record_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(_res_record_lbl)
 
 	var stats := GridContainer.new()
 	stats.columns = 2
-	stats.add_theme_constant_override("h_separation", 20)
-	stats.add_theme_constant_override("v_separation", 10)
+	stats.add_theme_constant_override("h_separation", 8)
+	stats.add_theme_constant_override("v_separation", 6)
 	vb.add_child(stats)
 
 	_res_time_val = _add_stat_cell(stats, "FINISH TIME", "00:00.00")
@@ -653,29 +638,29 @@ func _build_results_ui() -> void:
 	_res_speed_val = _add_stat_cell(stats, "TOP SPEED", "0 KM/H")
 
 	_res_standings_box = VBoxContainer.new()
-	_res_standings_box.add_theme_constant_override("separation", 5)
+	_res_standings_box.add_theme_constant_override("separation", 3)
 	vb.add_child(_res_standings_box)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 12)
+	btn_row.add_theme_constant_override("separation", 6)
 	vb.add_child(btn_row)
 
-	var again_b := _make_button("RACE AGAIN", Color(0.0, 0.96, 1.0), 15, Vector2(150, 44))
+	var again_b := _make_button("RACE AGAIN", ACCENT_GOLD, 10, Vector2(92, 26))
 	again_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -4.0)
 		restart_pressed.emit()
 	)
 	btn_row.add_child(again_b)
 
-	var next_b := _make_button("NEXT TRACK", Color(1.0, 0.72, 0.1), 15, Vector2(156, 44))
+	var next_b := _make_button("NEXT TRACK", ACCENT_BLUE, 10, Vector2(92, 26))
 	next_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -4.0)
 		next_track_pressed.emit()
 	)
 	btn_row.add_child(next_b)
 
-	var menu_b := _make_button("MENU", Color(1.0, 0.2, 0.62), 15, Vector2(120, 44))
+	var menu_b := _make_button("MENU", ACCENT_RED, 10, Vector2(64, 26))
 	menu_b.pressed.connect(func():
 		AudioManager.play_sfx("ui_click", -4.0)
 		menu_pressed.emit()
@@ -686,19 +671,18 @@ func _build_results_ui() -> void:
 func _add_stat_cell(grid: GridContainer, label_txt: String, val_txt: String) -> Label:
 	var box := PanelContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.07, 0.15, 0.85), Color(0.28, 0.45, 0.68, 0.45), 1, 8, 14, 8))
+	box.add_theme_stylebox_override("panel", _make_style(Color(0.14, 0.16, 0.22), Color(0.55, 0.58, 0.66), 1, 8, 5))
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
+	vb.add_theme_constant_override("separation", 1)
 	box.add_child(vb)
-	vb.add_child(_make_label(label_txt, 11, Color(0.68, 0.80, 0.95, 0.85)))
-	var vl := _make_label(val_txt, 22, Color(0.96, 0.99, 1.0, 1.0))
+	vb.add_child(_make_label(label_txt, 7, Color(0.78, 0.80, 0.86)))
+	var vl := _make_label(val_txt, 13, Color(0.98, 0.98, 0.95))
 	vb.add_child(vl)
 	grid.add_child(box)
 	return vl
 
 
 func set_screen(state_name: String) -> void:
-	_current_state = state_name
 	_menu_root.visible = (state_name == "menu")
 	_race_root.visible = (state_name == "race" or state_name == "countdown")
 	_pause_root.visible = (state_name == "pause")
@@ -719,22 +703,21 @@ func _refresh_car_showcase() -> void:
 	_car_name_lbl.text = str(m["name"])
 	_car_tag_lbl.text = str(m["style_tag"])
 	_car_tag_lbl.add_theme_color_override("font_color", tc)
-	_car_counter_lbl.text = "%d / %d" % [_selected_car_idx + 1, _models_meta.size()]
+	_car_counter_lbl.text = "%d/%d" % [_selected_car_idx + 1, _models_meta.size()]
 	_car_stat_spd.value = float(m["stat_spd"])
 	_car_stat_acc.value = float(m["stat_acc"])
 	_car_stat_aero.value = float(m["stat_aero"])
-	_car_card_panel.add_theme_stylebox_override("panel", _make_style(Color(tc.r * 0.08, tc.g * 0.08, tc.b * 0.12, 0.86), Color(tc.r, tc.g, tc.b, 0.85), 2, 14, 16, 10))
+	_car_card_panel.add_theme_stylebox_override("panel", _make_style(PANEL_BG, tc, 2, 10, 6))
 
 
 func _refresh_track_selection() -> void:
 	for i in range(_track_cards.size()):
-		var td: TrackData = _tracks_data[i]
 		var selected: bool = (i == _selected_track_idx)
-		var border_c: Color = td.primary_color if selected else Color(0.28, 0.36, 0.5, 0.45)
-		var bg_c: Color = Color(td.primary_color.r * 0.14, td.primary_color.g * 0.14, td.primary_color.b * 0.18, 0.88) if selected else Color(0.02, 0.04, 0.10, 0.74)
-		_track_cards[i].add_theme_stylebox_override("normal", _make_style(bg_c, border_c, 2 if selected else 1, 12, 8, 8))
-		_track_cards[i].add_theme_stylebox_override("hover", _make_style(bg_c.lightened(0.08), Color(td.primary_color.r, td.primary_color.g, td.primary_color.b, 1.0), 2, 12, 8, 8))
-		_track_cards[i].add_theme_stylebox_override("pressed", _make_style(bg_c.lightened(0.14), Color(1, 1, 1, 1), 2, 12, 8, 8))
+		var border_c: Color = ACCENT_GOLD if selected else Color(0.50, 0.54, 0.62)
+		var bg_c: Color = Color(0.18, 0.22, 0.30, 0.94) if selected else PANEL_BG
+		_track_cards[i].add_theme_stylebox_override("normal", _make_style(bg_c, border_c, 2 if selected else 1, 4, 4))
+		_track_cards[i].add_theme_stylebox_override("hover", _make_style(Color(0.24, 0.28, 0.38, 0.96), PANEL_BORDER, 2, 4, 4))
+		_track_cards[i].add_theme_stylebox_override("pressed", _make_style(ACCENT_GOLD, INK_DARK, 2, 4, 4))
 		_track_previews[i].is_selected = selected
 		_track_previews[i].queue_redraw()
 
@@ -745,15 +728,15 @@ func _refresh_track_records() -> void:
 		var td: TrackData = _tracks_data[i]
 		var meta_l := _track_cards[i].find_child("BestLabel", true, false) as Label
 		if meta_l:
-			var diff_str: String = "★".repeat(td.difficulty) + "☆".repeat(3 - td.difficulty)
+			var diff_str: String = "*".repeat(td.difficulty)
 			var best_t: float = GameData.load_best_time(td.id, mode_key)
-			meta_l.text = "%s   BEST %s" % [diff_str, GameData.format_time(best_t)]
+			meta_l.text = "%s BEST %s" % [diff_str, GameData.format_time(best_t)]
 
 
 func _refresh_mode_buttons() -> void:
 	var r_on: bool = (_selected_mode == GameData.GameMode.RACE)
-	_mode_race_btn.add_theme_stylebox_override("normal", _make_style(Color(0.0, 0.42, 0.56, 0.9) if r_on else Color(0.03, 0.05, 0.11, 0.72), Color(0.0, 0.96, 1.0, 1.0 if r_on else 0.35), 2 if r_on else 1, 9, 14, 6))
-	_mode_ta_btn.add_theme_stylebox_override("normal", _make_style(Color(0.54, 0.08, 0.34, 0.9) if not r_on else Color(0.03, 0.05, 0.11, 0.72), Color(1.0, 0.24, 0.66, 1.0 if not r_on else 0.35), 2 if not r_on else 1, 9, 14, 6))
+	_mode_race_btn.add_theme_stylebox_override("normal", _make_style(ACCENT_BLUE if r_on else PANEL_BG, ACCENT_GOLD if r_on else Color(0.5, 0.52, 0.6), 2, 8, 3))
+	_mode_ta_btn.add_theme_stylebox_override("normal", _make_style(ACCENT_RED if not r_on else PANEL_BG, ACCENT_GOLD if not r_on else Color(0.5, 0.52, 0.6), 2, 8, 3))
 	_refresh_track_records()
 
 
@@ -767,17 +750,13 @@ func configure_race_hud(track: TrackData, player_car: RaceCar, all_cars: Array, 
 	_minimap.set_track_data(track, all_cars)
 	_standings_box.visible = (mode == GameData.GameMode.RACE)
 	_rank_lbl.visible = (mode == GameData.GameMode.RACE)
-	_rain_mat.set_shader_parameter("tint_primary", track.primary_color)
-	_rain_mat.set_shader_parameter("tint_secondary", track.secondary_color)
 
 
-func show_alert(text: String, color: Color, duration: float = 0.95) -> void:
+func show_alert(text: String, color: Color, duration: float = 0.90) -> void:
 	_alert_lbl.text = text
-	_alert_lbl.add_theme_color_override("font_color", Color(minf(color.r, 1.0), minf(color.g, 1.0), minf(color.b, 1.0), 1.0))
+	_alert_lbl.add_theme_color_override("font_color", color)
 	_alert_timer = duration
 	_alert_lbl.modulate.a = 1.0
-	_alert_lbl.scale = Vector2(1.22, 1.22)
-	_alert_lbl.pivot_offset = _alert_lbl.size * 0.5
 
 
 func update_race_telemetry(rank: int, elapsed: float, sorted_cars: Array, mode: int) -> void:
@@ -791,23 +770,22 @@ func update_race_telemetry(rank: int, elapsed: float, sorted_cars: Array, mode: 
 	elif rank == 3:
 		ord_suffix = "RD"
 	_rank_lbl.text = "%d%s" % [rank, ord_suffix]
-	var rc: Color = Color(1.0, 0.80, 0.16) if rank == 1 else (Color(0.15, 0.96, 1.0) if rank == 2 else (Color(1.0, 0.35, 0.7) if rank == 3 else Color(0.85, 0.9, 1.0)))
+	var rc: Color = ACCENT_GOLD if rank == 1 else (Color(0.96, 0.96, 0.94) if rank == 2 else Color(0.96, 0.44, 0.24))
 	_rank_lbl.add_theme_color_override("font_color", rc)
 
 	var pct: int = clampi(int(round(_hud_player_car.get_progress() * 100.0)), 0, 100)
-	_sector_lbl.text = "SECTOR %d / 3  ·  %d%%" % [_hud_player_car.current_sector, pct]
+	_sector_lbl.text = "SEC %d/3  %d%%" % [_hud_player_car.current_sector, pct]
 	var mode_key: String = "race" if mode == GameData.GameMode.RACE else "ta"
 	var best_t: float = GameData.load_best_time(_hud_player_car.track.id, mode_key) if _hud_player_car.track else -1.0
-	_best_lbl.text = "BEST  %s" % GameData.format_time(best_t)
+	_best_lbl.text = "BEST %s" % GameData.format_time(best_t)
 	_timer_lbl.text = GameData.format_time(elapsed)
 
-	if not _hud_player_car.grounded and _hud_player_car.air_time > 0.25:
-		if _hud_player_car.air_flips > 0:
-			_stunt_lbl.text = "BACKFLIP ×%d  ·  AIR %.1fs" % [_hud_player_car.air_flips, _hud_player_car.air_time]
-			_stunt_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.18, 1.0))
-		else:
-			_stunt_lbl.text = "AIR %.1fs  ·  HOLD SPACE TO FLIP" % _hud_player_car.air_time
-			_stunt_lbl.add_theme_color_override("font_color", Color(0.15, 0.96, 1.0, 0.95))
+	if _hud_player_car.boost_timer > 0.0:
+		_stunt_lbl.text = "BOOST!  %.1fs" % _hud_player_car.boost_timer
+		_stunt_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.14))
+	elif not _hud_player_car.grounded and _hud_player_car.air_time > 0.22:
+		_stunt_lbl.text = "AIR!  SPACE = FLIP"
+		_stunt_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 0.94))
 	else:
 		_stunt_lbl.text = ""
 
@@ -817,12 +795,10 @@ func update_race_telemetry(rank: int, elapsed: float, sorted_cars: Array, mode: 
 				var c: RaceCar = sorted_cars[i]
 				_standing_rows[i].visible = true
 				var lbl := _standing_rows[i].get_node("RowLbl") as Label
-				lbl.text = "%d.  %s   %d%%" % [i + 1, c.racer_name, int(round(c.get_progress() * 100.0))]
-				var tc: Color = c.trim_color
-				var border_c := Color(minf(tc.r, 1.0), minf(tc.g, 1.0), minf(tc.b, 1.0), 0.9 if c.is_player else 0.42)
-				var bg_c := Color(tc.r * 0.16, tc.g * 0.16, tc.b * 0.18, 0.84) if c.is_player else Color(0.02, 0.03, 0.08, 0.58)
-				_standing_rows[i].add_theme_stylebox_override("panel", _make_style(bg_c, border_c, 2 if c.is_player else 1, 6, 10, 4))
-				lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0) if c.is_player else Color(0.84, 0.90, 0.98, 0.88))
+				lbl.text = "%d. %s %d%%" % [i + 1, c.racer_name, int(round(c.get_progress() * 100.0))]
+				var border_c: Color = ACCENT_GOLD if c.is_player else Color(0.46, 0.48, 0.54)
+				_standing_rows[i].add_theme_stylebox_override("panel", _make_style(PANEL_BG, border_c, 2 if c.is_player else 1, 5, 2))
+				lbl.add_theme_color_override("font_color", ACCENT_GOLD if c.is_player else Color(0.92, 0.92, 0.90))
 			else:
 				_standing_rows[i].visible = false
 
@@ -832,22 +808,19 @@ func update_race_telemetry(rank: int, elapsed: float, sorted_cars: Array, mode: 
 func show_results(rank: int, finish_time: float, stunt_score: int, perfect_shifts: int, top_speed: float, sorted_cars: Array, mode: int, records_info: Dictionary) -> void:
 	set_screen("results")
 	if mode == GameData.GameMode.TIME_ATTACK:
-		_res_title_lbl.text = "TIME ATTACK COMPLETE"
-		_res_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.78, 1.0))
+		_res_title_lbl.text = "TIME ATTACK DONE!"
 	elif rank == 1:
-		_res_title_lbl.text = "1ST PLACE  ·  VICTORY!"
-		_res_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.18, 1.0))
+		_res_title_lbl.text = "1ST PLACE - CHAMPION!"
 	else:
 		var suf: String = "ND" if rank == 2 else ("RD" if rank == 3 else "TH")
-		_res_title_lbl.text = "%d%s PLACE  ·  FINISHED" % [rank, suf]
-		_res_title_lbl.add_theme_color_override("font_color", Color(0.2, 0.95, 1.0, 1.0))
+		_res_title_lbl.text = "%d%s PLACE - FINISHED" % [rank, suf]
 
 	if bool(records_info.get("new_time", false)) and bool(records_info.get("new_stunt", false)):
-		_res_record_lbl.text = "★  NEW SPEED & STUNT RECORD  ★"
+		_res_record_lbl.text = "* NEW SPEED & STUNT RECORD *"
 	elif bool(records_info.get("new_time", false)):
-		_res_record_lbl.text = "★  NEW COURSE RECORD  ★"
+		_res_record_lbl.text = "* NEW COURSE RECORD *"
 	elif bool(records_info.get("new_stunt", false)):
-		_res_record_lbl.text = "★  NEW STUNT RECORD  ★"
+		_res_record_lbl.text = "* NEW STUNT RECORD *"
 	else:
 		_res_record_lbl.text = ""
 
@@ -863,15 +836,14 @@ func show_results(rank: int, finish_time: float, stunt_score: int, perfect_shift
 		for i in range(sorted_cars.size()):
 			var c: RaceCar = sorted_cars[i]
 			var row := PanelContainer.new()
-			var tc: Color = c.trim_color
-			row.add_theme_stylebox_override("panel", _make_style(Color(tc.r * 0.14, tc.g * 0.14, tc.b * 0.18, 0.85) if c.is_player else Color(0.03, 0.05, 0.12, 0.72), Color(tc.r, tc.g, tc.b, 0.9 if c.is_player else 0.4), 1, 7, 14, 6))
+			row.add_theme_stylebox_override("panel", _make_style(Color(0.14, 0.16, 0.22), ACCENT_GOLD if c.is_player else Color(0.45, 0.48, 0.54), 1, 8, 3))
 			var hb := HBoxContainer.new()
 			row.add_child(hb)
-			var left_l := _make_label("%d.   %s   (%s)" % [i + 1, c.racer_name, c.model_name], 14, Color(1.0, 1.0, 1.0, 1.0) if c.is_player else Color(0.84, 0.9, 0.98, 0.9))
+			var left_l := _make_label("%d. %s (%s)" % [i + 1, c.racer_name, c.model_name], 9, ACCENT_GOLD if c.is_player else Color(0.95, 0.95, 0.92))
 			left_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hb.add_child(left_l)
 			var t_txt: String = GameData.format_time(c.finish_time) if c.finished else "%d%%" % int(round(c.get_progress() * 100.0))
-			hb.add_child(_make_label(t_txt, 14, Color(0.85, 0.93, 1.0, 0.92)))
+			hb.add_child(_make_label(t_txt, 9, Color(0.95, 0.95, 0.92)))
 			_res_standings_box.add_child(row)
 
 
@@ -879,131 +851,75 @@ func _process(delta: float) -> void:
 	_time += delta
 	var muted_txt: String = "OFF" if AudioManager.is_muted else "ON"
 	if _menu_mute_btn:
-		_menu_mute_btn.text = "AUDIO: " + muted_txt
+		_menu_mute_btn.text = "SFX: " + muted_txt
 	if _race_mute_btn:
-		_race_mute_btn.text = "M: " + muted_txt
-
-	var spd_ratio: float = 0.0
-	var boost_fx: float = 0.0
-	if _hud_player_car:
-		spd_ratio = clampf(_hud_player_car.get_speed() / 1450.0, 0.0, 1.2)
-		if _hud_player_car.boost_timer > 0.0 or _hud_player_car.gear >= 5 and _hud_player_car.rpm > 0.7:
-			boost_fx = 0.75 if _hud_player_car.boost_timer > 0.0 else 0.35
-	if _current_state == "menu":
-		spd_ratio = 0.52 + AudioManager.bass_energy * 0.25
-		boost_fx = 0.12 if AudioManager.beat_pulse > 0.4 else 0.0
-		if _eq_canvas:
-			_eq_canvas.queue_redraw()
-		if _play_btn:
-			var pulse: float = 0.5 + 0.5 * sin(_time * 4.5)
-			_play_btn.add_theme_stylebox_override("normal", _make_style(Color(0.0, 0.52 + pulse * 0.14, 0.68 + pulse * 0.16, 0.92), Color(0.35 + pulse * 0.5, 1.0, 1.0, 0.96), 2, 12, 24, 12))
-
-	_rain_mat.set_shader_parameter("time_sec", _time)
-	_rain_mat.set_shader_parameter("speed_ratio", spd_ratio)
-	_rain_mat.set_shader_parameter("nitro_amount", boost_fx)
-	_rain_mat.set_shader_parameter("beat_pulse", AudioManager.beat_pulse)
-
+		_race_mute_btn.text = "M:" + muted_txt
 	if _alert_timer > 0.0:
 		_alert_timer -= delta
-		_alert_lbl.scale = _alert_lbl.scale.lerp(Vector2.ONE, clampf(delta * 10.0, 0.0, 1.0))
-		if _alert_timer < 0.28:
-			_alert_lbl.modulate.a = clampf(_alert_timer / 0.28, 0.0, 1.0)
 		if _alert_timer <= 0.0:
 			_alert_lbl.text = ""
 
 
-func _draw_menu_eq() -> void:
-	var bars: PackedFloat32Array = AudioManager.spectrum_bars
-	var count: int = bars.size()
-	var gap: float = 4.0
-	var bw: float = (_eq_canvas.size.x - gap * float(count - 1)) / float(count)
-	for i in range(count):
-		var e: float = clampf(bars[i], 0.08, 1.0)
-		var bh: float = e * _eq_canvas.size.y
-		var x: float = float(i) * (bw + gap)
-		var y: float = (_eq_canvas.size.y - bh) * 0.5
-		var frac: float = float(i) / float(max(count - 1, 1))
-		var col: Color = Color(0.0, 0.94, 1.0).lerp(Color(1.0, 0.22, 0.68), frac)
-		_eq_canvas.draw_rect(Rect2(x, y, bw, bh), Color(col.r, col.g, col.b, 0.92), true)
-
-
-func _draw_gearbox_cluster() -> void:
+func _draw_retro_gearbox() -> void:
 	if _hud_player_car == null:
 		return
 	var w: float = _gauge_canvas.size.x
 	var h: float = _gauge_canvas.size.y
-	var center := Vector2(w - 94.0, h - 108.0)
-	var radius: float = 72.0
-	var start_ang: float = deg_to_rad(135.0)
-	var sweep: float = deg_to_rad(270.0)
 	var font: Font = ThemeDB.fallback_font
-
-	var rpm: float = clampf(_hud_player_car.rpm, 0.0, 1.0)
 	var g: int = _hud_player_car.gear
+	var rpm: float = clampf(_hud_player_car.rpm, 0.0, 1.0)
 	var kmh: float = _hud_player_car.get_speed_kmh()
-	var in_shift_zone: bool = _hud_player_car.wants_shift_up()
-	var bogged: bool = _hud_player_car.wants_shift_down()
+	var up_hint: bool = _hud_player_car.wants_shift_up()
+	var dn_hint: bool = _hud_player_car.wants_shift_down()
 	var blink: bool = (int(_time * 9.0) % 2 == 0)
 
-	# Translucent circular tachometer dial backing.
-	_gauge_canvas.draw_circle(center, radius + 12.0, Color(0.02, 0.03, 0.08, 0.76))
-	var rim_c: Color = Color(1.0, 0.22, 0.52, 0.85) if (_hud_player_car.on_limiter and blink) else (Color(1.0, 0.78, 0.16, 0.75) if in_shift_zone else Color(0.0, 0.92, 1.0, 0.42))
-	_gauge_canvas.draw_arc(center, radius + 12.0, 0.0, TAU, 52, rim_c, 1.8)
+	# Hard-bordered 8-bit dashboard housing!
+	_gauge_canvas.draw_rect(Rect2(0.0, 14.0, w, h - 14.0), INK_DARK, true)
+	_gauge_canvas.draw_rect(Rect2(2.0, 16.0, w - 4.0, h - 18.0), PANEL_BG, true)
+	var border_c: Color = ACCENT_RED if (_hud_player_car.on_limiter and blink) else (ACCENT_GOLD if up_hint else PANEL_BORDER)
+	_gauge_canvas.draw_rect(Rect2(1.0, 15.0, w - 2.0, h - 16.0), border_c, false, 2.0)
 
-	# Track arc + redline zone highlight (0.80 -> 1.0).
-	_gauge_canvas.draw_arc(center, radius, start_ang, start_ang + sweep, 44, Color(0.14, 0.19, 0.30, 0.75), 9.5)
-	_gauge_canvas.draw_arc(center, radius + 5.5, start_ang + sweep * 0.80, start_ang + sweep, 16, Color(1.0, 0.18, 0.45, 0.55), 3.0)
+	# Blinking SHIFT cue cleanly above housing!
+	if up_hint and blink:
+		var pt := "W ▲ SHIFT UP"
+		var ps: Vector2 = font.get_string_size(pt, HORIZONTAL_ALIGNMENT_CENTER, -1, 9)
+		_gauge_canvas.draw_string(font, Vector2(roundf((w - ps.x) * 0.5), 10.0), pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ACCENT_GOLD)
+	elif dn_hint and blink:
+		var dt := "S ▼ DOWNSHIFT"
+		var ds: Vector2 = font.get_string_size(dt, HORIZONTAL_ALIGNMENT_CENTER, -1, 9)
+		_gauge_canvas.draw_string(font, Vector2(roundf((w - ds.x) * 0.5), 10.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.44, 0.24))
 
-	# Filled RPM Arc!
-	var arc_col: Color = Color(0.0, 0.95, 1.0, 1.0)
-	if rpm >= 0.92 or _hud_player_car.on_limiter:
-		arc_col = Color(1.0, 0.18, 0.42, 1.0)
-	elif rpm >= 0.76:
-		arc_col = Color(1.0, 0.78, 0.14, 1.0)
-	if rpm > 0.01:
-		_gauge_canvas.draw_arc(center, radius, start_ang, start_ang + sweep * rpm, 44, arc_col, 9.5)
+	# Digital KM/H readout (left) + big Gear indicator (right)!
+	var spd_s: String = "%03d" % int(round(kmh))
+	_gauge_canvas.draw_string(font, Vector2(10.0, 42.0), spd_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.98, 0.98, 0.94))
+	_gauge_canvas.draw_string(font, Vector2(56.0, 42.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.76, 0.80, 0.88))
 
-	# Radial RPM ticks (0..9k).
-	for i in range(10):
-		var a: float = start_ang + sweep * (float(i) / 9.0)
-		var p_in: Vector2 = center + Vector2.from_angle(a) * (radius - 13.0)
-		var p_out: Vector2 = center + Vector2.from_angle(a) * (radius - 6.0)
-		var tc: Color = Color(1.0, 0.22, 0.48, 0.95) if i >= 8 else Color(0.85, 0.94, 1.0, 0.65)
-		_gauge_canvas.draw_line(p_in, p_out, tc, 2.0)
+	var g_col: Color = ACCENT_GOLD if up_hint else (ACCENT_RED if _hud_player_car.on_limiter else Color(0.98, 0.98, 0.94))
+	_gauge_canvas.draw_string(font, Vector2(w - 34.0, 42.0), "G%d" % g, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, g_col)
 
-	# Central HERO GEAR badge (G1..G6) + digital KM/H right underneath!
-	var g_str: String = "G%d" % g
-	var g_col: Color = Color(1.0, 0.82, 0.18, 1.0) if in_shift_zone else (Color(1.0, 0.25, 0.58, 1.0) if _hud_player_car.on_limiter else Color(0.98, 1.0, 1.0, 1.0))
-	var g_sz: Vector2 = font.get_string_size(g_str, HORIZONTAL_ALIGNMENT_CENTER, -1, 38)
-	_gauge_canvas.draw_string(font, center + Vector2(-g_sz.x * 0.5, 2.0), g_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 38, g_col)
+	# 12-segment chunky LED RPM bar (Green -> Yellow -> Red!)
+	var segs: int = 12
+	var lit: int = int(ceil(rpm * float(segs)))
+	var sx0: float = 10.0
+	var sy0: float = 48.0
+	var sw: float = 8.0
+	var gap: float = 2.0
+	for i in range(segs):
+		var sc: Color = Color(0.24, 0.86, 0.34)
+		if i >= 9:
+			sc = ACCENT_RED
+		elif i >= 6:
+			sc = ACCENT_GOLD
+		var col: Color = sc if i < lit else Color(0.20, 0.22, 0.28)
+		_gauge_canvas.draw_rect(Rect2(sx0 + float(i) * (sw + gap), sy0, sw, 8.0), col, true)
 
-	var spd_str: String = "%d KM/H" % int(round(kmh))
-	var s_sz: Vector2 = font.get_string_size(spd_str, HORIZONTAL_ALIGNMENT_CENTER, -1, 15)
-	_gauge_canvas.draw_string(font, center + Vector2(-s_sz.x * 0.5, 26.0), spd_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.84, 0.94, 1.0, 0.96))
-
-	# Crisp blinking SHIFT UP / DOWN prompt right above the dial!
-	if in_shift_zone and blink:
-		var prompt: String = "W ▲ SHIFT"
-		var p_sz: Vector2 = font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_CENTER, -1, 13)
-		_gauge_canvas.draw_string(font, center + Vector2(-p_sz.x * 0.5, -radius - 18.0), prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.84, 0.18, 1.0))
-	elif bogged and blink:
-		var d_prompt: String = "S ▼ DOWN"
-		var d_sz: Vector2 = font.get_string_size(d_prompt, HORIZONTAL_ALIGNMENT_CENTER, -1, 13)
-		_gauge_canvas.draw_string(font, center + Vector2(-d_sz.x * 0.5, -radius - 18.0), d_prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.42, 0.68, 1.0))
-
-	# 6-Speed Sequential Gear Strip cleanly tucked below the dial!
-	var seg_w: float = 24.0
-	var seg_gap: float = 4.0
-	var total_w: float = seg_w * 6.0 + seg_gap * 5.0
-	var gx: float = center.x - total_w * 0.5
-	var gy: float = h - 18.0
+	# 6-Speed Sequential Gear Pips along bottom!
+	var gw: float = 18.0
+	var gx0: float = 10.0
+	var gy0: float = 60.0
 	for k in range(1, 7):
-		var sx: float = gx + float(k - 1) * (seg_w + seg_gap)
+		var kx: float = gx0 + float(k - 1) * (gw + 2.0)
 		var is_cur: bool = (k == g)
-		var is_past: bool = (k < g)
-		var bg_c: Color = Color(0.0, 0.92, 1.0, 0.95) if is_cur else (Color(0.0, 0.48, 0.62, 0.65) if is_past else Color(0.06, 0.09, 0.18, 0.85))
-		_gauge_canvas.draw_rect(Rect2(sx, gy, seg_w, 16.0), bg_c, true)
-		_gauge_canvas.draw_rect(Rect2(sx, gy, seg_w, 16.0), Color(0.55, 0.82, 1.0, 0.7 if is_cur else 0.35), false, 1.0)
-		var num_s: String = "%d" % k
-		var n_sz: Vector2 = font.get_string_size(num_s, HORIZONTAL_ALIGNMENT_CENTER, -1, 11)
-		_gauge_canvas.draw_string(font, Vector2(sx + (seg_w - n_sz.x) * 0.5, gy + 12.0), num_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.02, 0.05, 0.10, 1.0) if is_cur else Color(0.85, 0.92, 1.0, 0.85))
+		var bg: Color = ACCENT_GOLD if is_cur else (Color(0.32, 0.36, 0.44) if k < g else Color(0.16, 0.18, 0.24))
+		_gauge_canvas.draw_rect(Rect2(kx, gy0, gw, 11.0), bg, true)
+		_gauge_canvas.draw_string(font, Vector2(kx + 6.0, gy0 + 9.0), "%d" % k, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK_DARK if is_cur else Color(0.92, 0.92, 0.90))

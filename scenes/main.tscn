@@ -1,24 +1,6 @@
-[gd_scene format=3 uid="uid://cy2quk43vcu62"]
+[gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" uid="uid://b2wlxqlifjt77" path="res://scripts/game/game_manager.gd" id="1_gm"]
+[ext_resource type="Script" path="res://scripts/game/game_manager.gd" id="1_gm"]
 
-[sub_resource type="Environment" id="Environment_neon"]
-background_mode = 3
-glow_enabled = true
-glow_levels/1 = 0.25
-glow_levels/2 = 0.55
-glow_levels/3 = 0.85
-glow_levels/4 = 0.65
-glow_levels/5 = 0.35
-glow_levels/6 = 0.15
-glow_intensity = 0.72
-glow_strength = 0.92
-glow_bloom = 0.06
-glow_blend_mode = 0
-glow_hdr_threshold = 1.05
-
-[node name="Main" type="Node2D" unique_id=1625166027]
+[node name="Main" type="Node2D"]
 script = ExtResource("1_gm")
-
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1404149917]
-environment = SubResource("Environment_neon")
