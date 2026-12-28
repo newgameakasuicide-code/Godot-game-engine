@@ -114,6 +114,26 @@ static func get_car_models() -> Array[Dictionary]:
 			"stat_aero": 0.96,
 			"gear_max_fracs": [0.23, 0.38, 0.54, 0.70, 0.85, 1.00],
 		},
+		{
+			"id": "aventador_svj",
+			"name": "AVENTADOR SVJ",
+			"style_tag": "ALA 2.0  V12",
+			"body_color": Color(0.28, 0.82, 0.16, 1.0),   # Verde Mantis Acid Green
+			"hi_color": Color(0.62, 0.98, 0.34, 1.0),
+			"sh_color": Color(0.12, 0.44, 0.08, 1.0),
+			"stripe_color": Color(0.94, 0.16, 0.16, 1.0), # Red ALA 2.0 aero pinstripe
+			"trim_color": Color(0.32, 0.88, 0.18, 1.0),
+			"rim_color": Color(0.86, 0.68, 0.24, 1.0),    # Classic Bronze/Gold rims
+			"accent_color": Color(0.94, 0.16, 0.16, 1.0),
+			"top_speed": 805.0,     # ~431 KM/H flagship track weapon!
+			"accel_mult": 1.15,
+			"aero_mult": 1.14,
+			"flip_speed": 8.1,
+			"stat_spd": 0.96,
+			"stat_acc": 0.95,
+			"stat_aero": 1.00,
+			"gear_max_fracs": [0.23, 0.39, 0.55, 0.71, 0.86, 1.00],
+		},
 	]
 
 
@@ -215,7 +235,7 @@ static func get_racers(player_model_index: int = 0) -> Array[Dictionary]:
 			"trim_color": rm["trim_color"],
 			"ai_skill": rival_skills[r_count],
 			"is_player": false,
-			"depth_lane": -4.0 * float(r_count + 1),
+			"depth_lane": 0.0,
 		})
 		r_count += 1
 	return racers

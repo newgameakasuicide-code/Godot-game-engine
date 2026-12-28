@@ -15,6 +15,8 @@ signal menu_pressed()
 signal next_track_pressed()
 signal pause_toggled()
 signal mute_toggled()
+signal touch_shift_up()
+signal touch_shift_down()
 
 const PANEL_BG: Color = Color(0.10, 0.11, 0.15, 0.90)
 const PANEL_BORDER: Color = Color(0.94, 0.94, 0.90, 1.0)
@@ -58,6 +60,7 @@ var _minimap: MinimapDraw
 var _gauge_canvas: Control
 var _race_mute_btn: Button
 var _hud_player_car: RaceCar
+var touch_controls: TouchControls
 
 # Pause refs.
 var _music_slider: HSlider
@@ -486,15 +489,27 @@ func _build_race_ui() -> void:
 	pause_btn.pressed.connect(func(): pause_toggled.emit())
 	icon_row.add_child(pause_btn)
 
-	# Bottom-Left: Standings list.
+	var is_mobile: bool = TouchControls.is_mobile_device()
+
+	# Standings strip: tucked under Rank/Sector on mobile (frees bottom-left for < >),
+	# classic bottom-left corner on PC.
 	var bl_wrap := VBoxContainer.new()
-	bl_wrap.anchor_top = 1.0
-	bl_wrap.anchor_bottom = 1.0
-	bl_wrap.offset_left = 10.0
-	bl_wrap.offset_right = 112.0
-	bl_wrap.offset_top = -84.0
-	bl_wrap.offset_bottom = -8.0
-	bl_wrap.alignment = BoxContainer.ALIGNMENT_END
+	if is_mobile:
+		bl_wrap.anchor_top = 0.0
+		bl_wrap.anchor_bottom = 0.0
+		bl_wrap.offset_left = 10.0
+		bl_wrap.offset_right = 106.0
+		bl_wrap.offset_top = 54.0
+		bl_wrap.offset_bottom = 134.0
+		bl_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+	else:
+		bl_wrap.anchor_top = 1.0
+		bl_wrap.anchor_bottom = 1.0
+		bl_wrap.offset_left = 10.0
+		bl_wrap.offset_right = 112.0
+		bl_wrap.offset_top = -84.0
+		bl_wrap.offset_bottom = -8.0
+		bl_wrap.alignment = BoxContainer.ALIGNMENT_END
 	bl_wrap.add_theme_constant_override("separation", 2)
 	bl_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_root.add_child(bl_wrap)
@@ -511,19 +526,35 @@ func _build_race_ui() -> void:
 		bl_wrap.add_child(row)
 		_standing_rows.append(row)
 
-	# Bottom-Right: Retro 8-Bit 6-Speed Gearbox Tachometer Cluster!
+	# 6-Speed Gearbox Tachometer Cluster: bottom-center on mobile (between < > and ^ O v),
+	# classic bottom-right corner on PC.
 	_gauge_canvas = Control.new()
-	_gauge_canvas.anchor_left = 1.0
-	_gauge_canvas.anchor_right = 1.0
+	if is_mobile:
+		_gauge_canvas.anchor_left = 0.5
+		_gauge_canvas.anchor_right = 0.5
+		_gauge_canvas.offset_left = -70.0
+		_gauge_canvas.offset_right = 70.0
+	else:
+		_gauge_canvas.anchor_left = 1.0
+		_gauge_canvas.anchor_right = 1.0
+		_gauge_canvas.offset_left = -150.0
+		_gauge_canvas.offset_right = -10.0
 	_gauge_canvas.anchor_top = 1.0
 	_gauge_canvas.anchor_bottom = 1.0
-	_gauge_canvas.offset_left = -150.0
-	_gauge_canvas.offset_right = -10.0
 	_gauge_canvas.offset_top = -84.0
 	_gauge_canvas.offset_bottom = -8.0
 	_gauge_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_gauge_canvas.draw.connect(_draw_retro_gearbox)
 	_race_root.add_child(_gauge_canvas)
+
+	# Mobile Multi-Touch Control HUD (only visible/active on mobile devices!).
+	touch_controls = TouchControls.new()
+	touch_controls.name = "TouchControls"
+	touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch_controls.visible = is_mobile
+	touch_controls.shift_up_pressed.connect(func(): touch_shift_up.emit())
+	touch_controls.shift_down_pressed.connect(func(): touch_shift_down.emit())
+	_race_root.add_child(touch_controls)
 
 
 func _build_pause_ui() -> void:
@@ -687,6 +718,8 @@ func set_screen(state_name: String) -> void:
 	_race_root.visible = (state_name == "race" or state_name == "countdown")
 	_pause_root.visible = (state_name == "pause")
 	_results_root.visible = (state_name == "results")
+	if touch_controls and not _race_root.visible:
+		touch_controls.reset_state()
 	if state_name == "menu":
 		_refresh_track_records()
 	elif state_name == "pause":
@@ -802,6 +835,8 @@ func update_race_telemetry(rank: int, elapsed: float, sorted_cars: Array, mode: 
 			else:
 				_standing_rows[i].visible = false
 
+	if touch_controls:
+		touch_controls.set_hints(_hud_player_car.wants_shift_up(), _hud_player_car.wants_shift_down())
 	_gauge_canvas.queue_redraw()
 
 

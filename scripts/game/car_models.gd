@@ -40,6 +40,8 @@ static func _get_body_tex(model_id: String, body_c: Color, hi_c: Color, sh_c: Co
 			_paint_ferrari(img, body_c, hi_c, sh_c, stripe_c, braking)
 		"mclaren":
 			_paint_mclaren(img, body_c, hi_c, sh_c, stripe_c, braking)
+		"aventador_svj":
+			_paint_aventador_svj(img, body_c, hi_c, sh_c, stripe_c, braking)
 		_:
 			_paint_lamborghini(img, body_c, hi_c, sh_c, stripe_c, braking)
 
@@ -151,7 +153,7 @@ static func draw_supercar(
 		var f_tex: ImageTexture = _flame_frames[f_idx]
 		var fw: float = (30.0 if boost_active else 9.0) * scale_f
 		var fh: float = (14.0 if boost_active else 6.0) * scale_f
-		var fy: float = (1.5 if model_id == "mclaren" else 4.0) * scale_f
+		var fy: float = (1.5 if (model_id == "mclaren" or model_id == "aventador_svj") else 4.0) * scale_f
 		ci.draw_texture_rect(f_tex, Rect2(origin.x - 31.0 * scale_f - fw, origin.y + fy - fh * 0.5, fw, fh), false)
 
 	# Crisp pixel-art supercar body sprite.
@@ -389,3 +391,46 @@ static func _paint_mclaren(img: Image, body_c: Color, hi_c: Color, sh_c: Color, 
 	# Headlight crescent & thin rear LED strip.
 	_px_rect(img, 58, 16, 5, 2, Color(1.0, 0.98, 0.85))
 	_px_rect(img, 6, 14, 2, 5, Color(1.0, 0.14, 0.18) if braking else Color(0.86, 0.10, 0.16))
+
+
+# 6. Lamborghini Aventador SVJ (Verde Mantis, exposed carbon hood/roof, ALA 2.0
+#    front canards, twin hood nostrils, massive high-mount wing, red pinstripe!)
+static func _paint_aventador_svj(img: Image, body_c: Color, hi_c: Color, sh_c: Color, stripe_c: Color, braking: bool) -> void:
+	# Ultra-low slammed wedge body with aggressive rear diffuser step & front lip.
+	_px_poly(img, [
+		Vector2(4, 19), Vector2(4, 13), Vector2(9, 11), Vector2(21, 11),
+		Vector2(29, 6), Vector2(39, 6), Vector2(49, 12), Vector2(62, 15),
+		Vector2(66, 18), Vector2(66, 22), Vector2(62, 23), Vector2(7, 23),
+	], body_c)
+	_apply_shade(img, hi_c, sh_c, 6, 20)
+	# Signature exposed dark carbon roof panel & rear engine deck cover!
+	_px_rect(img, 29, 6, 10, 2, CARBON)
+	_px_poly(img, [Vector2(10, 11), Vector2(21, 11), Vector2(20, 13), Vector2(9, 13)], CARBON)
+	# Steep stealth canopy glass with bright specular slash.
+	_paint_glass_glint(img, [Vector2(24, 11), Vector2(30, 7), Vector2(38, 7), Vector2(46, 12), Vector2(26, 12)])
+	# Twin iconic SVJ hood nostril vents!
+	_px_rect(img, 54, 13, 3, 2, CARBON)
+	_px_rect(img, 59, 15, 2, 2, CARBON)
+	# Massive sculpted side air intake with red ALA aero vane!
+	_px_poly(img, [Vector2(20, 13), Vector2(33, 14), Vector2(31, 20), Vector2(22, 19)], CARBON)
+	_px_rect(img, 22, 16, 9, 1, stripe_c)
+	# Red ALA 2.0 front splitter, side skirt pinstripe & rear diffuser fins!
+	_px_rect(img, 58, 22, 8, 2, CARBON)
+	_px_rect(img, 58, 21, 8, 1, stripe_c)
+	_px_rect(img, 20, 22, 26, 1, stripe_c)
+	_px_rect(img, 4, 20, 7, 3, CARBON)
+	# Signature high-mounted twin exhaust tip peek (upper rear deck).
+	_px_rect(img, 5, 13, 3, 2, Color(0.76, 0.78, 0.84))
+	# Gold fender "SVJ" micro-badge cluster.
+	_px_rect(img, 43, 16, 4, 2, Color(0.98, 0.84, 0.22))
+	# Massive high-mounted twin-pylon SVJ ALA rear wing with red endplates!
+	_px_rect(img, 7, 4, 3, 8, CARBON)
+	_px_rect(img, 11, 5, 2, 7, CARBON)
+	_px_rect(img, 1, 2, 16, 3, CARBON_HI)
+	_px_rect(img, 1, 2, 2, 5, stripe_c)
+	_px_rect(img, 15, 2, 2, 4, stripe_c)
+	# Razor Y-slash headlight + SVJ triple-tick taillight!
+	_px_rect(img, 59, 16, 6, 2, Color(1.0, 0.98, 0.80))
+	var tc: Color = Color(1.0, 0.14, 0.14) if braking else Color(0.84, 0.08, 0.12)
+	_px_rect(img, 4, 15, 3, 3, tc)
+	_px_rect(img, 8, 15, 1, 2, tc)

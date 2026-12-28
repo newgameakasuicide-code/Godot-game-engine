@@ -53,6 +53,9 @@ var body_pitch_fx: float = 0.0
 var gas_input: float = 0.0
 var brake_input: float = 0.0
 var flip_input: bool = false
+var touch_left: bool = false
+var touch_right: bool = false
+var touch_flip: bool = false
 
 # 6-Speed Sequential Gearbox state!
 var gear: int = 1
@@ -67,6 +70,7 @@ var _shift_down_queued: bool = false
 var boost_timer: float = 0.0
 var boost_bonus: float = 0.0
 var boost_pad_cd: float = 0.0
+var flicker_timer: float = 0.0
 var air_time: float = 0.0
 var air_rotation_accum: float = 0.0
 var air_flips: int = 0
@@ -141,6 +145,8 @@ func reset_to_start(start_x: float) -> void:
 	boost_timer = 0.0
 	boost_bonus = 0.0
 	boost_pad_cd = 0.0
+	flicker_timer = 0.0
+	modulate.a = 1.0
 	air_time = 0.0
 	air_rotation_accum = 0.0
 	air_flips = 0
@@ -206,6 +212,14 @@ func step_car(delta: float) -> void:
 	var dt: float = minf(delta, 0.045)
 	boost_pad_cd = maxf(0.0, boost_pad_cd - dt)
 	shift_cooldown = maxf(0.0, shift_cooldown - dt)
+	if flicker_timer > 0.0:
+		flicker_timer = maxf(0.0, flicker_timer - dt)
+		# Crisp 8-bit respawn penalty flicker!
+		modulate.a = 0.22 if (int(flicker_timer * 18.0) % 2 == 0) else 1.0
+		if flicker_timer <= 0.0:
+			modulate.a = 1.0
+	else:
+		modulate.a = 1.0
 
 	if race_enabled:
 		race_time += dt
@@ -222,7 +236,7 @@ func step_car(delta: float) -> void:
 		flip_input = false
 		_shift_up_queued = false
 		_shift_down_queued = false
-		var rev_hold: float = Input.get_action_strength("steer_right") if (is_player and not is_ai) else 0.0
+		var rev_hold: float = maxf(Input.get_action_strength("steer_right"), 1.0 if touch_right else 0.0) if (is_player and not is_ai) else 0.0
 		rpm = lerpf(rpm, 0.16 + rev_hold * 0.58, clampf(dt * 8.0, 0.0, 1.0))
 
 	# Spring-damper suspension bounce.
@@ -238,7 +252,8 @@ func step_car(delta: float) -> void:
 	wheel_spin += (vel.x / 10.0) * dt
 	top_speed_kmh = maxf(top_speed_kmh, get_speed_kmh())
 
-	global_position = (pos + Vector2(0.0, depth_lane + susp_offset * 0.45)).round()
+	# All cars ride flush on the exact road surface (z_index keeps player visually in front).
+	global_position = (pos + Vector2(0.0, susp_offset * 0.45)).round()
 	rotation = car_angle + body_pitch_fx
 
 	_update_fx(dt)
@@ -246,10 +261,10 @@ func step_car(delta: float) -> void:
 
 
 func _read_player_input() -> void:
-	# D / Right moves right, A / Left moves left, Space flips while airborne!
-	gas_input = Input.get_action_strength("steer_right")
-	brake_input = Input.get_action_strength("steer_left")
-	flip_input = Input.is_action_pressed("drift") or (not grounded and brake_input > 0.25)
+	# D / Right (or touch >) moves right, A / Left (or touch <) moves left, Space (or touch O) flips!
+	gas_input = maxf(Input.get_action_strength("steer_right"), 1.0 if touch_right else 0.0)
+	brake_input = maxf(Input.get_action_strength("steer_left"), 1.0 if touch_left else 0.0)
+	flip_input = Input.is_action_pressed("drift") or touch_flip or (not grounded and brake_input > 0.25)
 
 
 func _compute_ai_input(dt: float) -> void:
@@ -442,6 +457,12 @@ func _handle_landing(ground_y: float) -> void:
 	var did_clean_land: bool = (ang_err < 0.72)
 	var intensity: float = clampf(impact_vy / 420.0, 0.2, 1.0)
 
+	# Failed-flip crash! Car hit the ground upside-down / severely rotated before
+	# completing its rotation -> respawn upright at the SAME spot, flicker, & slow down!
+	if ang_err > 1.32:
+		_trigger_crash_respawn(ground_y, slope_ang, along_spd)
+		return
+
 	if air_flips > 0 and did_clean_land:
 		total_stunt_score += air_flips * 100
 		# Refresh/extend the blazing boost flame slightly on a crisp landing!
@@ -453,10 +474,6 @@ func _handle_landing(ground_y: float) -> void:
 			if is_player and not is_ai:
 				vfx.spawn_popup(global_position + Vector2(0.0, -34.0), "CLEAN LAND!", Color(1.0, 0.90, 0.20))
 				AudioManager.play_sfx("mini_turbo_3", -3.0, 1.05)
-	elif not did_clean_land and ang_err > 1.55:
-		along_spd *= 0.72
-		if vfx:
-			vfx.spawn_spark_burst(Vector2(pos.x, ground_y), Vector2(-0.4, -1.0), Color(1.0, 0.42, 0.18), 10, 140.0)
 	elif air_time > 0.30:
 		if vfx:
 			vfx.spawn_vapor(Vector2(pos.x, ground_y), Vector2(-40.0, -20.0), Color(0.86, 0.86, 0.84), 6.0)
@@ -469,6 +486,42 @@ func _handle_landing(ground_y: float) -> void:
 	air_time = 0.0
 	air_rotation_accum = 0.0
 	air_flips = 0
+
+
+func _trigger_crash_respawn(ground_y: float, slope_ang: float, along_spd: float) -> void:
+	# Respawn upright at the exact same horizontal position with speed penalty!
+	var tangent := Vector2.from_angle(slope_ang)
+	pos.y = ground_y - RIDE_HEIGHT
+	car_angle = slope_ang
+	ang_vel = 0.0
+	grounded = true
+	boost_timer = 0.0
+	boost_bonus = 0.0
+	susp_vel = 75.0
+
+	# Significant slowdown penalty (35% retained speed, floored at gentle roll).
+	var penalty_spd: float = maxf(along_spd * 0.35, 95.0)
+	vel = tangent * penalty_spd
+
+	# Automatically step down gear to match the penalized speed cleanly.
+	while gear > 1 and penalty_spd < get_gear_max_speed(gear - 1) * 0.92:
+		gear -= 1
+
+	# Flickering respawn animation + sparks/smoke/sound!
+	flicker_timer = 1.45
+	air_time = 0.0
+	air_rotation_accum = 0.0
+	air_flips = 0
+
+	if track_renderer:
+		track_renderer.trigger_road_flash(pos.x, Color(1.0, 0.24, 0.16))
+	if vfx:
+		vfx.spawn_spark_burst(Vector2(pos.x, ground_y), Vector2(0.0, -1.0), Color(1.0, 0.36, 0.12), 16, 175.0)
+		vfx.spawn_vapor(Vector2(pos.x, ground_y), Vector2(-30.0, -28.0), Color(0.92, 0.90, 0.88), 7.0)
+		if is_player and not is_ai:
+			vfx.spawn_popup(Vector2(pos.x, ground_y - 36.0), "CRASH! SLOWDOWN", Color(1.0, 0.28, 0.22))
+			AudioManager.play_sfx("wall_hit", -2.5, 0.72)
+	hard_landing.emit(self, 1.0)
 
 
 func grant_boost(bonus: float, duration: float) -> void:

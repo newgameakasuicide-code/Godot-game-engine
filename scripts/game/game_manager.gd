@@ -71,6 +71,14 @@ func _ready() -> void:
 	hud.next_track_pressed.connect(_next_track_and_race)
 	hud.pause_toggled.connect(_toggle_pause)
 	hud.mute_toggled.connect(func(): AudioManager.toggle_mute())
+	hud.touch_shift_up.connect(func():
+		if state == State.RACING and player_car and not player_car.is_ai:
+			player_car.queue_shift_up()
+	)
+	hud.touch_shift_down.connect(func():
+		if state == State.RACING and player_car and not player_car.is_ai:
+			player_car.queue_shift_down()
+	)
 
 	_load_track(0, true)
 
@@ -254,6 +262,14 @@ func _physics_process(delta: float) -> void:
 			c.ai_pace_mult = 1.0
 
 	for c in cars:
+		if c.is_player and hud.touch_controls:
+			c.touch_left = hud.touch_controls.left_down
+			c.touch_right = hud.touch_controls.right_down
+			c.touch_flip = hud.touch_controls.flip_down
+		else:
+			c.touch_left = false
+			c.touch_right = false
+			c.touch_flip = false
 		c.step_car(delta)
 
 	if state == State.RACING and player_car and not player_car.finished:
